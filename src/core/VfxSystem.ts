@@ -294,6 +294,8 @@ export class VfxSystem {
     this.flashes = [];
     this.scene.remove(this.mesh);
     this.mesh.geometry.dispose();
-    (this.mesh.material as THREE.Material).dispose();
+    const mat = this.mesh.material as THREE.MeshBasicMaterial;
+    mat.map?.dispose();
+    mat.dispose();
   }
 }
