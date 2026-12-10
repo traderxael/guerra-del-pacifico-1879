@@ -44,6 +44,7 @@ export class NavalScene implements ActiveScene {
   private mouseNDC = new THREE.Vector2(0, 0);
   private aimWorldPoint = new THREE.Vector3();
   private aimRing: THREE.Mesh;
+  private sunLight: THREE.DirectionalLight;
 
   private battleDuration = 0;
   private ended = false;
@@ -77,18 +78,18 @@ export class NavalScene implements ActiveScene {
     const hemi = new THREE.HemisphereLight(0xd7ecff, 0x264459, 0.85);
     this.scene.add(hemi);
 
-    const sun = new THREE.DirectionalLight(0xfff1d6, 2.8);
-    sun.position.set(220, 145, -180);
-    sun.castShadow = true;
-    sun.shadow.mapSize.set(2048, 2048);
-    sun.shadow.camera.near = 20;
-    sun.shadow.camera.far = 900;
+    this.sunLight = new THREE.DirectionalLight(0xfff1d6, 2.8);
+    this.sunLight.position.set(220, 145, -180);
+    this.sunLight.castShadow = true;
+    this.sunLight.shadow.mapSize.set(2048, 2048);
+    this.sunLight.shadow.camera.near = 20;
+    this.sunLight.shadow.camera.far = 900;
     const d = 240;
-    sun.shadow.camera.left = -d;
-    sun.shadow.camera.right = d;
-    sun.shadow.camera.top = d;
-    sun.shadow.camera.bottom = -d;
-    this.scene.add(sun);
+    this.sunLight.shadow.camera.left = -d;
+    this.sunLight.shadow.camera.right = d;
+    this.sunLight.shadow.camera.top = d;
+    this.sunLight.shadow.camera.bottom = -d;
+    this.scene.add(this.sunLight);
 
     this.ocean = new OceanSurface(2600, 160, new THREE.Color('#9cb4c9'), 0.00075);
     this.scene.add(this.ocean.mesh);
@@ -620,6 +621,7 @@ export class NavalScene implements ActiveScene {
     this.vfx.dispose();
     this.ballistics.dispose();
     this.ocean.dispose();
+    this.sunLight.dispose();
     this.disposables.forEach((d) => d.dispose());
   }
 }

@@ -655,5 +655,9 @@ export class LandScene implements ActiveScene {
     this.combat.dispose();
     this.vfx.dispose();
     this.terrain.dispose();
+    this.sunLight.dispose();
+    for (const s of this.aiSoldiers) {
+      s.dispose();
+    }
   }
 }
