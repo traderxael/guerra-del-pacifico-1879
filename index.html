@@ -1,0 +1,67 @@
+<!DOCTYPE html>
+<html lang="es">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <link
+      rel="icon"
+      type="image/svg+xml"
+      href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='10' fill='%2310151d'/%3E%3Ccircle cx='32' cy='32' r='24' fill='none' stroke='%23c8a258' stroke-width='3'/%3E%3Ctext x='32' y='40' font-family='Georgia,serif' font-size='24' text-anchor='middle' fill='%23e7c77f'%3EGP%3C/text%3E%3C/svg%3E"
+    />
+    <title>Guerra del Pacífico 1879–1880 — Simulador Histórico 3D</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Cinzel:wght@500;700;900&family=EB+Garamond:ital,wght@0,400;0,600;0,700;1,400&family=JetBrains+Mono:wght@400;600&display=swap"
+      rel="stylesheet"
+    />
+  </head>
+  <body>
+    <div id="app">
+      <canvas id="game-canvas"></canvas>
+
+      <!-- Efectos de pantalla (supresión, daño, viñeta de pólvora) -->
+      <div id="screen-fx">
+        <div id="damage-vignette"></div>
+        <div id="suppression-vignette"></div>
+      </div>
+
+      <!-- Superposición de cinemática en tiempo real -->
+      <div id="cinematic-overlay" class="hidden">
+        <div class="letterbox-bar top"></div>
+        <div class="letterbox-bar bottom"></div>
+        <div id="cinematic-title-card" class="hidden">
+          <div id="cinematic-date"></div>
+          <div id="cinematic-location"></div>
+        </div>
+        <div id="cinematic-subtitle-box" class="hidden">
+          <div id="cinematic-speaker"></div>
+          <div id="cinematic-subtitle"></div>
+        </div>
+        <button id="btn-skip-cinematic" type="button">
+          Saltar cinemática <span class="key-hint">[Espacio]</span>
+        </button>
+      </div>
+
+      <!-- Pantalla de carga de modelos GLB -->
+      <div id="loading-overlay">
+        <div class="loading-frame">
+          <div class="crest-line">1879 — GUERRA DEL PACÍFICO — 1880</div>
+          <h1>Cargando Arsenales Históricos</h1>
+          <div class="loading-bar-track">
+            <div id="loading-bar-fill"></div>
+          </div>
+          <div id="loading-status">Inicializando modelos 3D PBR...</div>
+        </div>
+      </div>
+
+      <!-- Menús (Principal, Dossier, Pausa, Resultado) -->
+      <div id="menu-root"></div>
+
+      <!-- HUD táctico (Tierra / Mar) -->
+      <div id="hud-root" class="hidden"></div>
+    </div>
+
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>

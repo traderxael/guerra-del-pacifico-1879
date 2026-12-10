@@ -1,0 +1,111 @@
+import * as THREE from 'three';
+import { GLTFLoader, GLTF } from 'three/examples/jsm/loaders/GLTFLoader.js';
+import * as SkeletonUtils from 'three/examples/jsm/utils/SkeletonUtils.js';
+
+export type ModelKey =
+  | 'huascar'
+  | 'esmeralda'
+  | 'soldier_chile'
+  | 'soldier_peru'
+  | 'rifle_comblain'
+  | 'rifle_chassepot'
+  | 'cannon_parrott'
+  | 'fort_props';
+
+const MODEL_FILES: Record<ModelKey, string> = {
+  huascar: 'models/huascar.glb',
+  esmeralda: 'models/esmeralda.glb',
+  soldier_chile: 'models/soldier_chile.glb',
+  soldier_peru: 'models/soldier_peru.glb',
+  rifle_comblain: 'models/rifle_comblain.glb',
+  rifle_chassepot: 'models/rifle_chassepot.glb',
+  cannon_parrott: 'models/cannon_parrott.glb',
+  fort_props: 'models/fort_props.glb',
+};
+
+export interface ClonedAsset {
+  scene: THREE.Object3D;
+  animations: THREE.AnimationClip[];
+}
+
+export class AssetManager {
+  private loader = new GLTFLoader();
+  private cache = new Map<ModelKey, GLTF>();
+
+  public async preloadAll(onProgress?: (loaded: number, total: number, label: string) => void): Promise<void> {
+    const keys = Object.keys(MODEL_FILES) as ModelKey[];
+    const total = keys.length;
+    let loaded = 0;
+
+    for (const key of keys) {
+      const base = import.meta.env.BASE_URL || './';
+      const url = `${base.endsWith('/') ? base : `${base}/`}${MODEL_FILES[key]}`;
+      if (onProgress) {
+        onProgress(loaded, total, MODEL_FILES[key]);
+      }
+      const gltf = await this.loader.loadAsync(url);
+      gltf.scene.traverse((obj) => {
+        if ((obj as THREE.Mesh).isMesh) {
+          const mesh = obj as THREE.Mesh;
+          mesh.castShadow = true;
+          mesh.receiveShadow = true;
+        }
+      });
+      this.cache.set(key, gltf);
+      loaded += 1;
+      if (onProgress) {
+        onProgress(loaded, total, MODEL_FILES[key]);
+      }
+    }
+  }
+
+  public getLoadedKeys(): ModelKey[] {
+    return Array.from(this.cache.keys());
+  }
+
+  public cloneRigged(key: ModelKey): ClonedAsset {
+    const gltf = this.cache.get(key);
+    if (!gltf) {
+      throw new Error(`Model not preloaded: ${key}`);
+    }
+    const cloned = SkeletonUtils.clone(gltf.scene);
+    cloned.traverse((obj) => {
+      if ((obj as THREE.Mesh).isMesh) {
+        const mesh = obj as THREE.Mesh;
+        mesh.castShadow = true;
+        mesh.receiveShadow = true;
+      }
+    });
+    return {
+      scene: cloned,
+      animations: gltf.animations.map((a) => a.clone()),
+    };
+  }
+
+  public cloneStatic(key: ModelKey): ClonedAsset {
+    const gltf = this.cache.get(key);
+    if (!gltf) {
+      throw new Error(`Model not preloaded: ${key}`);
+    }
+    const cloned = gltf.scene.clone(true);
+    return {
+      scene: cloned,
+      animations: gltf.animations.map((a) => a.clone()),
+    };
+  }
+
+  public extractNamedProp(name: string): THREE.Object3D {
+    const gltf = this.cache.get('fort_props');
+    if (!gltf) {
+      throw new Error('fort_props not loaded');
+    }
+    const found = gltf.scene.getObjectByName(name);
+    if (!found) {
+      throw new Error(`Prop ${name} not found in fort_props.glb`);
+    }
+    const cloned = found.clone(true);
+    cloned.position.set(0, 0, 0);
+    cloned.rotation.set(0, 0, 0);
+    return cloned;
+  }
+}

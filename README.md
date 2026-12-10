@@ -1,0 +1,135 @@
+# Guerra del Pacífico 1879–1880 — Simulador Histórico 3D
+
+Videojuego histórico de combate táctico terrestre y naval en **Three.js + TypeScript**, con modelos 3D PBR, esqueletos y animaciones generados de forma reproducible en **Blender 5.3** (`.glb`), cinemáticas en tiempo real y audio procedural Web Audio API.
+
+Inspirado en simuladores históricos del siglo XIX como *War of Rights*, *Holdfast: Nations at War* y *Total War: Fall of the Samurai*, recrea dos enfrentamientos emblemáticos de la **Guerra del Pacífico** jugables desde **Chile o Perú**:
+
+1. **Combate Naval de Iquique (21 de mayo de 1879)** — *Corbeta Esmeralda* vs. *Monitor Blindado Huáscar*.
+2. **Asalto y Toma del Morro de Arica (7 de junio de 1880)** — Combate de infantería en **1.ª y 3.ª persona** al alba entre la *camanchaca*.
+
+---
+
+## Capturas del Juego
+
+| Menú Principal & Diorama Naval 3D | Cinemática de Apertura — Iquique 1879 |
+|---|---|
+| ![Menú Principal](docs/screenshots/01_menu_principal.png) | ![Cinemática Iquique](docs/screenshots/02_cinematica_iquique.png) |
+
+| Combate Naval de Iquique (Océano GLSL + Andanadas) | Cinemática del Alba — Morro de Arica 1880 |
+|---|---|
+| ![Combate Naval de Iquique](docs/screenshots/03_combate_naval_iquique.png) | ![Cinemática Morro de Arica](docs/screenshots/04_cinematica_arica.png) |
+
+| Morro de Arica — 1.ª Persona (Comblain + Pólvora Negra) | Morro de Arica — 3.ª Persona (Escuadra y Bastiones) |
+|---|---|
+| ![Morro de Arica 1P](docs/screenshots/05_morro_arica_1p.png) | ![Morro de Arica 3P](docs/screenshots/06_morro_arica_3p.png) |
+
+---
+
+## Características Principales
+
+### Pipeline 3D Realista en Blender 5.3 (`assets/blender/`)
+Todos los activos principales se modelan, texturizan (mapas PBR Albedo/Roughness/Metallic/Normal empaquetados) y animan mediante scripts headless en **Blender 5.3**:
+- **`huascar.glb`**: Monitor blindado de bajo francobordo con espolón de proa, **Torre Coles** giratoria independiente con dos cañones Armstrong de 300 lb, torre de mando hexagonal, chimenea, arboladura de bergantín, hélice, timón y bandera peruana animada (`FlagWave`).
+- **`esmeralda.glb`**: Corbeta de madera con banda blanca de troneras, 12 cañones laterales (6 por banda), 3 mástiles de bricbarca con velamen, bauprés y bandera chilena animada (`FlagWave`).
+- **`soldier_chile.glb` y `soldier_peru.glb`**: Soldados con uniformes históricos de campaña de 1879–1880, esqueleto de 21 huesos (`Armature`) y **9 clips animados** (`Idle`, `Walk`, `Run`, `Aim`, `Fire`, `Reload`, `BayonetCharge`, `Death`, `Salute`).
+- **`rifle_comblain.glb` y `rifle_chassepot.glb`**: Viewmodels de 1.ª persona con miras metálicas alineadas y 4 animaciones mecánicas (`Idle`, `Fire`, `Reload` con bloque descendente/cerrojo + cartucho de latón, `BayonetThrust`).
+- **`cannon_parrott.glb` y `fort_props.glb`**: Cañón de fortaleza Parrott con retroceso animado (`FireRecoil`), parapetos de sacos de arena, cajones de munición, barriles de pólvora, polvorines minados y asta de bandera del Morro con pabellones intercambiables.
+
+### Teatro Naval: Combate de Iquique (1879)
+- Océano del Pacífico en **GLSL (ondas Gerstner)** con cálculo sincronizado en CPU para flotación, cabeceo y rolido realista.
+- Asimetría histórica fiel: el *Huáscar* dispone de blindaje que desvía disparos oblicuos, Torre Coles giratoria de 300 lb y espolón de proa letal; la *Esmeralda* sufre calderas averiadas pero compensa con rápidas andanadas laterales y acción de abordaje (`E`) a corta distancia.
+- Daños por subsistemas: casco, inundación progresiva, calderas, timón, incendios y tripulación, además de control de daños (`R`).
+
+### Teatro Terrestre: Morro de Arica (1880)
+- Terreno heightmap 3D con el **acantilado de 130 m** sobre el Pacífico, la pendiente arenosa oriental, **Fuerte Ciudadela**, **Fuerte del Este** y **Batería del Morro**, envueltos en la neblina matinal (*camanchaca*) de las 05:30 AM.
+- Cambio libre entre **1.ª persona** (alza metálica real con clic derecho) y **3.ª persona** (`V`).
+- Fusiles monotiro históricos con recarga manual (`R`), nube densa y persistente de humo de pólvora negra, carga a la bayoneta (`F`), vendaje (`H`), uso de cañones Parrott y polvorines minados (`E`).
+- **Escuadra IA** con órdenes tácticas en tiempo real (`1` Seguir, `2` Asaltar, `3` Mantener, `4` Carga a la bayoneta con toque de corneta).
+
+### Cinemáticas y Audio Procedural
+- **5 secuencias cinemáticas 3D en tiempo real** (`CinematicDirector`): introducciones para Iquique y Arica con subtítulos históricos y citas de Arturo Prat, Miguel Grau, Pedro Lagos y Francisco Bolognesi; cámara lenta en espolonazos/abordajes; y epílogos con izamiento del pabellón ganador sobre el Morro.
+- **Audio 100 % procedural (Web Audio API)**: disparos de fusil con eco costero, clics de recarga, estampidos de cañones de 300 lb y Parrott, explosiones de polvorines, impactos en madera vs. rebote en hierro, oleaje/viento y toques de corneta militar.
+
+---
+
+## Controles
+
+### Combate Terrestre (Morro de Arica)
+| Tecla / Ratón | Acción |
+|---|---|
+| `W A S D` | Moverse (`Shift` Sprint, `C` / `Ctrl` Agacharse, `Espacio` Saltar) |
+| `Ratón` + `Clic Izq` | Apuntar y disparar fusil monotiro |
+| `Clic Der` (mantener) | Apuntar por alza y mira metálica |
+| `R` | Recargar cartucho único |
+| `F` | Embestida / ataque con bayoneta |
+| `H` | Aplicar vendaje de campaña |
+| `V` | Alternar cámara **1.ª Persona ↔ 3.ª Persona** |
+| `E` | Disparar cañón Parrott o detonar polvorín (Perú) |
+| `1` `2` `3` `4` | Órdenes a la escuadra (Seguir, Asaltar, Mantener, ¡Bayoneta!) |
+| `Esc` | Pausa / Menú |
+
+### Combate Naval (Iquique)
+| Tecla / Ratón | Acción |
+|---|---|
+| `W / S` | Telégrafo de máquinas (Avante / Atrás) |
+| `A / D` | Timón a Babor / Estribor |
+| `Ratón` + `Rueda` | Orientar Torre Coles / Andanada y zoom (arrastre derecho para rotar cámara) |
+| `Clic Izquierdo` | Disparar batería principal (Torre Coles o Andanada) |
+| `Q` | Disparar piezas secundarias |
+| `R` | Activar control de daños (bombas de achique y contraincendios) |
+| `E` | Ordenar abordaje al contacto (*Esmeralda*) |
+| `C` | Alternar vista táctica / cubierta |
+
+---
+
+## Instalación y Desarrollo Local
+
+### Requisitos
+- **Node.js 20+** y **npm**
+- *(Opcional, solo para regenerar los `.glb`)* **Blender 5.3**
+
+### Ejecutar el juego
+```bash
+npm install
+npm run dev
+```
+Abre `http://localhost:5173` en tu navegador.
+
+### Compilar para producción
+```bash
+npm run build
+```
+
+### Regenerar los modelos 3D en Blender 5.3 (opcional)
+Los archivos `.glb` compilados ya se incluyen en `public/models/`. Si deseas modificar la geometría, materiales PBR o animaciones en Blender:
+```powershell
+npm run assets:build
+```
+
+---
+
+## Arquitectura del Proyecto
+
+```text
+├── assets/blender/          # Scripts Python headless para Blender 5.3 + QA visual
+│   ├── common_pbr.py        # Generación procedural de texturas PBR y exportación GLB
+│   ├── build_ships.py       # Monitor Huáscar y Corbeta Esmeralda
+│   ├── build_soldiers.py    # Soldados con Armature de 21 huesos y 9 animaciones
+│   ├── build_weapons_props.py # Comblain, Chassepot, Parrott y fortificaciones
+│   └── verify_assets.py     # Auditoría automática y renders de QA
+├── public/models/           # Activos 3D .glb listos para Three.js
+├── src/
+│   ├── core/                # Engine WebGL ACES, AssetManager, AudioEngine, VfxSystem
+│   ├── cinematics/          # CinematicDirector (cámaras spline, slow-mo, subtítulos)
+│   ├── naval/               # OceanShader GLSL, ShipController, NavalBallistics, NavalAI
+│   ├── land/                # MorroTerrain, PlayerController 1P/3P, LandCombat, SquadAI
+│   ├── data/                # Dossiers históricos y desenlaces reales
+│   └── ui/                  # MenuSystem, HudController y estilos siglo XIX
+└── .github/workflows/ci.yml # Build automático y despliegue a GitHub Pages
+```
+
+---
+
+## Licencia
+
+Distribuido bajo la licencia **MIT**. Consulta el archivo [LICENSE](LICENSE) para más detalles.

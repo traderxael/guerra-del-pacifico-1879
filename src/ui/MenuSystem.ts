@@ -1,0 +1,268 @@
+import { DOSSIERS } from '../data/historicalData';
+import { BattleId, BattleStats, Faction, QualityPreset } from '../types/game';
+
+export interface MenuCallbacks {
+  onStartBattle: (battle: BattleId, faction: Faction) => void;
+  onResume: () => void;
+  onReturnToMenu: () => void;
+  onReplayCinematic: () => void;
+  onToggleMute: () => boolean;
+  onToggleQuality: () => QualityPreset;
+}
+
+export class MenuSystem {
+  private root = document.getElementById('menu-root')!;
+  private selectedBattle: BattleId = 'iquique';
+  private selectedFaction: Faction = 'chile';
+  private callbacks: MenuCallbacks;
+  private isMuted = false;
+  private quality: QualityPreset = 'high';
+
+  constructor(callbacks: MenuCallbacks) {
+    this.callbacks = callbacks;
+  }
+
+  public showMainMenu(): void {
+    this.root.classList.remove('hidden');
+    this.root.innerHTML = `
+      <div class="menu-shell">
+        <div class="menu-header">
+          <div class="overline">SIMULADOR TÁCTICO E HISTÓRICO 3D · 1879 — 1880</div>
+          <h1>GUERRA DEL PACÍFICO</h1>
+          <p>Combate naval acorazado en Iquique y asalto de infantería en el Morro de Arica</p>
+        </div>
+
+        <div class="selection-grid">
+          <div>
+            <div class="section-label">1. SELECCIONAR TEATRO DE OPERACIONES</div>
+            <div class="card-stack">
+              <button type="button" class="choice-card ${this.selectedBattle === 'iquique' ? 'selected' : ''}" data-battle="iquique">
+                <div class="choice-title">Combate Naval de Iquique</div>
+                <div class="choice-meta">21 DE MAYO DE 1879 · SIMULACIÓN NAVAL 3D</div>
+                <div class="choice-desc">Corbeta de madera Esmeralda frente al monitor blindado Huáscar. Torre Coles, andanadas laterales, daño por zonas y espolonazo.</div>
+              </button>
+              <button type="button" class="choice-card ${this.selectedBattle === 'arica' ? 'selected' : ''}" data-battle="arica">
+                <div class="choice-title">Asalto y Toma del Morro de Arica</div>
+                <div class="choice-meta">7 DE JUNIO DE 1880 · TÁCTICO 1.ª / 3.ª PERSONA</div>
+                <div class="choice-desc">Combate al alba bajo la camanchaca. Fusiles monotiro Comblain y Chassepot, humo de pólvora negra, bayoneta, polvorines y escuadra IA.</div>
+              </button>
+            </div>
+          </div>
+
+          <div>
+            <div class="section-label">2. SELECCIONAR BANDO HISTÓRICO</div>
+            <div class="card-stack">
+              <button type="button" class="choice-card chile ${this.selectedFaction === 'chile' ? 'selected' : ''}" data-faction="chile">
+                <div class="choice-title">República de Chile</div>
+                <div class="choice-meta">${this.selectedBattle === 'iquique' ? 'CORBETA ESMERALDA · ARTURO PRAT' : 'REGIMIENTOS 3.° Y 4.° DE LÍNEA · PEDRO LAGOS'}</div>
+                <div class="choice-desc">${
+                  this.selectedBattle === 'iquique'
+                    ? 'Maniobra un buque de madera con calderas averiadas mediante andanadas rápidas y abordaje.'
+                    : 'Escala la pendiente oriental entre polvorines minados para tomar Ciudadela, Fuerte del Este y el Morro.'
+                }</div>
+              </button>
+              <button type="button" class="choice-card peru ${this.selectedFaction === 'peru' ? 'selected' : ''}" data-faction="peru">
+                <div class="choice-title">República del Perú</div>
+                <div class="choice-meta">${this.selectedBattle === 'iquique' ? 'MONITOR HUÁSCAR · MIGUEL GRAU' : 'GUARNICIÓN DE ARICA · FRANCISCO BOLOGNESI'}</div>
+                <div class="choice-desc">${
+                  this.selectedBattle === 'iquique'
+                    ? 'Comanda el monitor acorazado con torre giratoria Armstrong de 300 lb y espolón de proa.'
+                    : 'Defiende los bastiones fortificados con cañones Parrott y minas hasta quemar el último cartucho.'
+                }</div>
+              </button>
+            </div>
+          </div>
+        </div>
+
+        <div class="menu-actions">
+          <div style="display:flex;gap:10px;flex-wrap:wrap;">
+            <button type="button" class="btn-ghost" id="btn-toggle-audio">Audio: ${this.isMuted ? 'Silenciado' : 'Activo'}</button>
+            <button type="button" class="btn-ghost" id="btn-toggle-quality">Gráficos: ${this.quality === 'high' ? 'Alto' : 'Medio'}</button>
+          </div>
+          <div style="display:flex;gap:12px;">
+            <button type="button" class="btn-ghost" id="btn-open-dossier">Dossier Histórico</button>
+            <button type="button" class="btn-brass" id="btn-launch-direct">Iniciar Batalla</button>
+          </div>
+        </div>
+      </div>
+    `;
+
+    this.root.querySelectorAll('[data-battle]').forEach((el) => {
+      el.addEventListener('click', () => {
+        this.selectedBattle = (el as HTMLElement).dataset.battle as BattleId;
+        this.showMainMenu();
+      });
+    });
+
+    this.root.querySelectorAll('[data-faction]').forEach((el) => {
+      el.addEventListener('click', () => {
+        this.selectedFaction = (el as HTMLElement).dataset.faction as Faction;
+        this.showMainMenu();
+      });
+    });
+
+    this.root.querySelector('#btn-toggle-audio')?.addEventListener('click', () => {
+      this.isMuted = this.callbacks.onToggleMute();
+      this.showMainMenu();
+    });
+
+    this.root.querySelector('#btn-toggle-quality')?.addEventListener('click', () => {
+      this.quality = this.callbacks.onToggleQuality();
+      this.showMainMenu();
+    });
+
+    this.root.querySelector('#btn-open-dossier')?.addEventListener('click', () => {
+      this.showDossier();
+    });
+
+    this.root.querySelector('#btn-launch-direct')?.addEventListener('click', () => {
+      this.hide();
+      this.callbacks.onStartBattle(this.selectedBattle, this.selectedFaction);
+    });
+  }
+
+  public showDossier(): void {
+    const d = DOSSIERS[`${this.selectedBattle}_${this.selectedFaction}`];
+    this.root.classList.remove('hidden');
+    this.root.innerHTML = `
+      <div class="menu-shell">
+        <div class="menu-header">
+          <div class="overline">DOSSIER DE CAMPAÑA · ${d.datePlace}</div>
+          <h1>${d.title}</h1>
+          <p>${d.commander} — ${d.unitOrShip}</p>
+        </div>
+
+        <div class="dossier-grid">
+          <div class="dossier-box">
+            <h3>SITUACIÓN HISTÓRICA</h3>
+            <p>${d.summary}</p>
+            <p style="font-size:14px;color:var(--brass);"><strong>Fuerza Opuesta:</strong> ${d.enemyCommander} (${d.enemyUnit})</p>
+            <p style="font-size:14px;color:var(--parchment-muted);"><strong>Armamento:</strong> ${d.weaponSpecs}</p>
+            <h3>OBJETIVOS DE COMBATE</h3>
+            <ul class="dossier-list">
+              ${d.objectives.map((o) => `<li>${o}</li>`).join('')}
+            </ul>
+          </div>
+
+          <div class="dossier-box">
+            <h3>CONTROLES Y MANDO</h3>
+            <table class="controls-table">
+              ${d.controls.map((c) => `<tr><td>${c.key}</td><td>${c.action}</td></tr>`).join('')}
+            </table>
+          </div>
+        </div>
+
+        <div class="menu-actions">
+          <button type="button" class="btn-ghost" id="btn-back-menu">← Volver</button>
+          <button type="button" class="btn-brass" id="btn-deploy-battle">Desplegar en Batalla</button>
+        </div>
+      </div>
+    `;
+
+    this.root.querySelector('#btn-back-menu')?.addEventListener('click', () => this.showMainMenu());
+    this.root.querySelector('#btn-deploy-battle')?.addEventListener('click', () => {
+      this.hide();
+      this.callbacks.onStartBattle(this.selectedBattle, this.selectedFaction);
+    });
+  }
+
+  public showPause(): void {
+    this.root.classList.remove('hidden');
+    this.root.innerHTML = `
+      <div class="menu-shell" style="max-width:520px;">
+        <div class="menu-header">
+          <div class="overline">PAUSA TÁCTICA</div>
+          <h1>ORDENES DE MANDO</h1>
+        </div>
+        <div class="card-stack" style="margin-bottom:18px;">
+          <button type="button" class="btn-brass" id="btn-resume">Reanudar Combate</button>
+          <button type="button" class="btn-ghost" id="btn-replay-cin">Repetir Cinemática Inicial</button>
+          <button type="button" class="btn-ghost" id="btn-pause-audio">Audio: ${this.isMuted ? 'Silenciado' : 'Activo'}</button>
+          <button type="button" class="btn-ghost" id="btn-pause-quality">Gráficos: ${this.quality === 'high' ? 'Alto' : 'Medio'}</button>
+          <button type="button" class="btn-ghost" id="btn-exit-menu">Regresar al Menú Principal</button>
+        </div>
+      </div>
+    `;
+
+    this.root.querySelector('#btn-resume')?.addEventListener('click', () => {
+      this.hide();
+      this.callbacks.onResume();
+    });
+    this.root.querySelector('#btn-replay-cin')?.addEventListener('click', () => {
+      this.hide();
+      this.callbacks.onReplayCinematic();
+    });
+    this.root.querySelector('#btn-pause-audio')?.addEventListener('click', () => {
+      this.isMuted = this.callbacks.onToggleMute();
+      this.showPause();
+    });
+    this.root.querySelector('#btn-pause-quality')?.addEventListener('click', () => {
+      this.quality = this.callbacks.onToggleQuality();
+      this.showPause();
+    });
+    this.root.querySelector('#btn-exit-menu')?.addEventListener('click', () => {
+      this.callbacks.onReturnToMenu();
+    });
+  }
+
+  public showResult(stats: BattleStats): void {
+    const acc = stats.shotsFired > 0 ? Math.round((stats.hitsLanded / stats.shotsFired) * 100) : 0;
+    const mins = Math.floor(stats.durationSec / 60);
+    const secs = Math.floor(stats.durationSec % 60)
+      .toString()
+      .padStart(2, '0');
+
+    this.root.classList.remove('hidden');
+    this.root.innerHTML = `
+      <div class="menu-shell" style="max-width:740px;">
+        <div class="menu-header">
+          <div class="overline">${stats.battle === 'iquique' ? 'COMBATE NAVAL DE IQUIQUE' : 'MORRO DE ARICA'} · INFORME POST-COMBATE</div>
+          <h1 style="color:${stats.victory ? 'var(--brass-bright)' : '#de7068'};">
+            ${stats.victory ? 'VICTORIA HISTÓRICA' : 'DERROTA EN COMBATE'}
+          </h1>
+          <p>${stats.objectivesText}</p>
+        </div>
+
+        <div class="dossier-box" style="margin-bottom:16px;">
+          <h3>CRÓNICA DEL DESENLACE</h3>
+          <p>${stats.historicalOutcome}</p>
+        </div>
+
+        <div class="dossier-box" style="margin-bottom:18px;">
+          <h3>ESTADÍSTICAS DE BATALLA</h3>
+          <table class="controls-table">
+            <tr><td>Bando Comandado</td><td>${stats.faction === 'chile' ? 'República de Chile' : 'República del Perú'}</td></tr>
+            <tr><td>Duración del Combate</td><td>${mins}:${secs}</td></tr>
+            <tr><td>Disparos / Impactos</td><td>${stats.shotsFired} disparos · ${stats.hitsLanded} impactos (${acc}% precisión)</td></tr>
+            <tr><td>${stats.battle === 'iquique' ? 'Buques Neutralizados' : 'Enemigos Abatidos'}</td><td>${stats.enemiesDefeated}</td></tr>
+          </table>
+        </div>
+
+        <div class="menu-actions">
+          <button type="button" class="btn-ghost" id="btn-res-menu">Menú Principal</button>
+          <div style="display:flex;gap:12px;">
+            <button type="button" class="btn-ghost" id="btn-res-swap">Cambiar Bando</button>
+            <button type="button" class="btn-brass" id="btn-res-again">Combatir de Nuevo</button>
+          </div>
+        </div>
+      </div>
+    `;
+
+    this.root.querySelector('#btn-res-menu')?.addEventListener('click', () => {
+      this.callbacks.onReturnToMenu();
+    });
+    this.root.querySelector('#btn-res-swap')?.addEventListener('click', () => {
+      this.selectedFaction = stats.faction === 'chile' ? 'peru' : 'chile';
+      this.hide();
+      this.callbacks.onStartBattle(stats.battle, this.selectedFaction);
+    });
+    this.root.querySelector('#btn-res-again')?.addEventListener('click', () => {
+      this.hide();
+      this.callbacks.onStartBattle(stats.battle, stats.faction);
+    });
+  }
+
+  public hide(): void {
+    this.root.classList.add('hidden');
+  }
+}

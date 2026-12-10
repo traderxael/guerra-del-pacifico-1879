@@ -1,0 +1,9 @@
+node_modules/
+dist/
+.DS_Store
+*.blend1
+*.blend2
+__pycache__/
+*.pyc
+.vscode/
+assets/blender/qa_renders/*.tmp

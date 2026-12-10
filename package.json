@@ -1,0 +1,21 @@
+{
+  "name": "guerra-del-pacifico-1879",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Simulador histórico 3D realista de la Guerra del Pacífico (1879-1880) en Three.js y Blender 5.3: Combate Naval de Iquique y Toma del Morro de Arica.",
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc --noEmit && vite build",
+    "preview": "vite preview",
+    "assets:build": "powershell -NoProfile -ExecutionPolicy Bypass -File assets/blender/build_all.ps1"
+  },
+  "dependencies": {
+    "three": "^0.172.0"
+  },
+  "devDependencies": {
+    "@types/three": "^0.172.0",
+    "typescript": "^5.7.3",
+    "vite": "^6.0.11"
+  }
+}
