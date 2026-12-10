@@ -48,6 +48,7 @@ export class NavalScene implements ActiveScene {
   private battleDuration = 0;
   private ended = false;
   private ramCinematicCooldown = 0;
+  private boardingCooldown = 0;
   private statusBanner = '';
   private statusBannerTimer = 0;
 
@@ -238,9 +239,11 @@ export class NavalScene implements ActiveScene {
   }
 
   private tryBoardingAction(): void {
+    if (this.boardingCooldown > 0) return;
     const dist = this.playerShip.root.position.distanceTo(this.enemyShip.root.position);
     if (dist > 44 || this.playerShip.sunk || this.enemyShip.sunk) return;
 
+    this.boardingCooldown = 6;
     this.audio.playBugleCall('charge');
     this.vfx.spawnShipImpact(this.enemyShip.root.position.clone().add(new THREE.Vector3(0, 2.5, 0)), false);
     this.enemyShip.state.crew = Math.max(0, this.enemyShip.state.crew - 28);
@@ -524,6 +527,7 @@ export class NavalScene implements ActiveScene {
   public update(dt: number, elapsed: number): void {
     this.ocean.update(elapsed);
     this.ramCinematicCooldown = Math.max(0, this.ramCinematicCooldown - dt);
+    this.boardingCooldown = Math.max(0, this.boardingCooldown - dt);
     if (this.statusBannerTimer > 0) {
       this.statusBannerTimer = Math.max(0, this.statusBannerTimer - dt);
       if (this.statusBannerTimer === 0) this.statusBanner = '';
