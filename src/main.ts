@@ -168,11 +168,16 @@ class GameApp {
     const status = document.getElementById('loading-status') as HTMLElement;
     const overlay = document.getElementById('loading-overlay') as HTMLElement;
 
-    await this.assets.preloadAll((loaded, total, label) => {
-      const pct = Math.round((loaded / Math.max(1, total)) * 100);
-      bar.style.width = `${pct}%`;
-      status.textContent = `Cargando ${label} (${loaded}/${total})...`;
-    });
+    try {
+      await this.assets.preloadAll((loaded, total, label) => {
+        const pct = Math.round((loaded / Math.max(1, total)) * 100);
+        bar.style.width = `${pct}%`;
+        status.textContent = `Cargando ${label} (${loaded}/${total})...`;
+      });
+    } catch (err) {
+      status.textContent = err instanceof Error ? err.message : 'Error al cargar los modelos 3D.';
+      return;
+    }
 
     overlay.classList.add('hidden');
     this.engine.start();

@@ -37,26 +37,33 @@ export class AssetManager {
     const total = keys.length;
     let loaded = 0;
 
-    for (const key of keys) {
-      const base = import.meta.env.BASE_URL || './';
-      const url = `${base.endsWith('/') ? base : `${base}/`}${MODEL_FILES[key]}`;
-      if (onProgress) {
-        onProgress(loaded, total, MODEL_FILES[key]);
-      }
-      const gltf = await this.loader.loadAsync(url);
-      gltf.scene.traverse((obj) => {
-        if ((obj as THREE.Mesh).isMesh) {
-          const mesh = obj as THREE.Mesh;
-          mesh.castShadow = true;
-          mesh.receiveShadow = true;
+    const base = import.meta.env.BASE_URL || './';
+    const prefix = base.endsWith('/') ? base : `${base}/`;
+
+    await Promise.all(
+      keys.map(async (key) => {
+        const label = MODEL_FILES[key];
+        let gltf: GLTF;
+        try {
+          gltf = await this.loader.loadAsync(`${prefix}${label}`);
+        } catch (err) {
+          const reason = err instanceof Error ? err.message : String(err);
+          throw new Error(`No se pudo cargar ${label}: ${reason}`);
         }
-      });
-      this.cache.set(key, gltf);
-      loaded += 1;
-      if (onProgress) {
-        onProgress(loaded, total, MODEL_FILES[key]);
-      }
-    }
+        gltf.scene.traverse((obj) => {
+          if ((obj as THREE.Mesh).isMesh) {
+            const mesh = obj as THREE.Mesh;
+            mesh.castShadow = true;
+            mesh.receiveShadow = true;
+          }
+        });
+        this.cache.set(key, gltf);
+        loaded += 1;
+        if (onProgress) {
+          onProgress(loaded, total, label);
+        }
+      })
+    );
   }
 
   public getLoadedKeys(): ModelKey[] {
