@@ -257,6 +257,7 @@ class GameApp {
   private handleBattleEnd(stats: BattleStats): void {
     this.hud.hide();
     this.setState(stats.victory ? 'victory' : 'defeat');
+    this.engine.setPaused(true);
     if (document.pointerLockElement) {
       try {
         document.exitPointerLock();
