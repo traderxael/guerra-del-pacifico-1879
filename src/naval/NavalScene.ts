@@ -45,7 +45,6 @@ export class NavalScene implements ActiveScene {
   private aimWorldPoint = new THREE.Vector3();
   private aimRing: THREE.Mesh;
 
-  private battleStartTime = 0;
   private battleDuration = 0;
   private ended = false;
   private ramCinematicCooldown = 0;
@@ -370,7 +369,7 @@ export class NavalScene implements ActiveScene {
         },
       ],
       onComplete: () => {
-        this.battleStartTime = performance.now();
+        this.battleDuration = 0;
         this.camera.fov = 50;
         this.camera.updateProjectionMatrix();
         onGameplayStart();
@@ -534,7 +533,7 @@ export class NavalScene implements ActiveScene {
 
     // Player steering & turret aiming
     if (!isCutscene && !this.ended) {
-      this.battleDuration = (performance.now() - this.battleStartTime) * 0.001;
+      this.battleDuration += dt;
       let steer = 0;
       if (this.keys.has('KeyA')) steer -= 1;
       if (this.keys.has('KeyD')) steer += 1;

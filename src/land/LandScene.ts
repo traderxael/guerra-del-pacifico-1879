@@ -38,7 +38,6 @@ export class LandScene implements ActiveScene {
 
   private allyTickets = 36;
   private enemyTickets = 36;
-  private battleStartTime = 0;
   private battleDuration = 0;
   private playerRespawnTimer = 0;
   private ended = false;
@@ -363,7 +362,7 @@ export class LandScene implements ActiveScene {
         },
       ],
       onComplete: () => {
-        this.battleStartTime = performance.now();
+        this.battleDuration = 0;
         this.camera.fov = 68;
         this.camera.updateProjectionMatrix();
         onGameplayStart();
@@ -478,7 +477,7 @@ export class LandScene implements ActiveScene {
 
     // Gradually clear morning camanchaca as sun rises during battle
     if (!isCutscene && !this.ended) {
-      this.battleDuration = (performance.now() - this.battleStartTime) * 0.001;
+      this.battleDuration += dt;
       const sunProgress = Math.min(1, this.battleDuration / 240);
       this.camanchacaFog.density = THREE.MathUtils.lerp(0.0085, 0.0046, sunProgress);
       this.sunLight.intensity = THREE.MathUtils.lerp(2.35, 3.05, sunProgress);
