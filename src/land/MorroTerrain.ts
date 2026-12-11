@@ -47,8 +47,10 @@ export class MorroTerrain {
   public readonly seaLevelY = -85;
 
   private disposables: { dispose(): void }[] = [];
+  private scene: THREE.Scene;
 
   constructor(scene: THREE.Scene, assets: AssetManager) {
+    this.scene = scene;
     this.forts = [
       {
         id: 'ciudadela',
@@ -432,6 +434,18 @@ export class MorroTerrain {
   }
 
   public dispose(): void {
+    for (const c of this.cannons) {
+      c.mixer.stopAllAction();
+      c.mixer.uncacheRoot(c.mesh);
+      c.mesh.traverse((obj) => {
+        const skinned = obj as THREE.SkinnedMesh;
+        if (skinned.isSkinnedMesh) {
+          skinned.skeleton.dispose();
+        }
+      });
+      // Geometry and materials are shared with the AssetManager cache: never dispose them here.
+      this.scene.remove(c.mesh);
+    }
     this.disposables.forEach((d) => d.dispose());
   }
 }
