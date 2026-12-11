@@ -24,6 +24,7 @@ export class Engine {
   private envCache = new Map<EnvPreset, THREE.Texture>();
   private resizeHandler: () => void;
   private tickHook: ((rawDt: number, camera: THREE.PerspectiveCamera) => void) | null = null;
+  private needsRender = false;
 
   constructor(canvas: HTMLCanvasElement) {
     this.canvas = canvas;
@@ -159,8 +160,11 @@ export class Engine {
           if (this.tickHook) {
             this.tickHook(rawDt, this.activeScene.camera);
           }
+          this.renderer.render(this.activeScene.scene, this.activeScene.camera);
+        } else if (this.needsRender) {
+          this.renderer.render(this.activeScene.scene, this.activeScene.camera);
         }
-        this.renderer.render(this.activeScene.scene, this.activeScene.camera);
+        this.needsRender = false;
       }
     };
     this.rafId = requestAnimationFrame(loop);
@@ -173,6 +177,7 @@ export class Engine {
     if (this.activeScene) {
       this.activeScene.camera.aspect = w / h;
       this.activeScene.camera.updateProjectionMatrix();
+      this.needsRender = true;
     }
   }
 

@@ -153,6 +153,12 @@ class GameApp {
       }
     });
 
+    document.addEventListener('visibilitychange', () => {
+      if (document.hidden && this.gameState === 'playing') {
+        this.pauseGame();
+      }
+    });
+
     this.exposeDebugApi();
     void this.boot();
   }
@@ -168,11 +174,16 @@ class GameApp {
     const status = document.getElementById('loading-status') as HTMLElement;
     const overlay = document.getElementById('loading-overlay') as HTMLElement;
 
-    await this.assets.preloadAll((loaded, total, label) => {
-      const pct = Math.round((loaded / Math.max(1, total)) * 100);
-      bar.style.width = `${pct}%`;
-      status.textContent = `Cargando ${label} (${loaded}/${total})...`;
-    });
+    try {
+      await this.assets.preloadAll((loaded, total, label) => {
+        const pct = Math.round((loaded / Math.max(1, total)) * 100);
+        bar.style.width = `${pct}%`;
+        status.textContent = `Cargando ${label} (${loaded}/${total})...`;
+      });
+    } catch (err) {
+      status.textContent = err instanceof Error ? err.message : 'Error al cargar los modelos 3D.';
+      return;
+    }
 
     overlay.classList.add('hidden');
     this.engine.start();
@@ -257,6 +268,7 @@ class GameApp {
   private handleBattleEnd(stats: BattleStats): void {
     this.hud.hide();
     this.setState(stats.victory ? 'victory' : 'defeat');
+    this.engine.setPaused(true);
     if (document.pointerLockElement) {
       try {
         document.exitPointerLock();
@@ -268,10 +280,35 @@ class GameApp {
   }
 
   private exposeDebugApi(): void {
+    const debugRequested = new URLSearchParams(window.location.search).has('debug');
+    if (!import.meta.env.DEV && !debugRequested) return;
     (window as unknown as { __GAME__: unknown }).__GAME__ = {
       getState: () => this.gameState,
       getFps: () => this.engine.getFps(),
       getLoadedModels: () => this.assets.getLoadedKeys(),
+      getRendererInfo: () => ({
+        geometries: this.engine.renderer.info.memory.geometries,
+        textures: this.engine.renderer.info.memory.textures,
+        programs: this.engine.renderer.info.programs?.length ?? 0,
+        frame: this.engine.renderer.info.render.frame,
+      }),
+      getSceneStats: () => {
+        const scene = this.engine.getActiveScene()?.scene;
+        if (!scene) return null;
+        let skinnedMeshes = 0;
+        const skeletons = new Set<THREE.Skeleton>();
+        let boneTextures = 0;
+        scene.traverse((obj) => {
+          const sm = obj as THREE.SkinnedMesh;
+          if (!sm.isSkinnedMesh) return;
+          skinnedMeshes++;
+          if (!skeletons.has(sm.skeleton)) {
+            skeletons.add(sm.skeleton);
+            if (sm.skeleton.boneTexture) boneTextures++;
+          }
+        });
+        return { skinnedMeshes, skeletons: skeletons.size, boneTextures };
+      },
       startBattle: (battle: BattleId, faction: Faction) => this.startBattle(battle, faction),
       skipCinematic: () => this.cinematics.skip(),
       togglePerspective: () => {
