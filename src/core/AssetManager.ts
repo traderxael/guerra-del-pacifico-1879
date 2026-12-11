@@ -40,7 +40,7 @@ export class AssetManager {
     const base = import.meta.env.BASE_URL || './';
     const prefix = base.endsWith('/') ? base : `${base}/`;
 
-    await Promise.all(
+    const results = await Promise.allSettled(
       keys.map(async (key) => {
         const label = MODEL_FILES[key];
         let gltf: GLTF;
@@ -64,6 +64,16 @@ export class AssetManager {
         }
       })
     );
+
+    // allSettled, not all: with all() the rejection arrives while the other
+    // models are still downloading, and their progress callbacks overwrite
+    // the error message the caller writes afterwards.
+    const failures = results.filter((r): r is PromiseRejectedResult => r.status === 'rejected');
+    if (failures.length > 0) {
+      throw new Error(
+        failures.map((f) => (f.reason instanceof Error ? f.reason.message : String(f.reason))).join(' · ')
+      );
+    }
   }
 
   public getLoadedKeys(): ModelKey[] {
