@@ -8,6 +8,7 @@ export interface ActiveScene {
   camera: THREE.PerspectiveCamera;
   update(dt: number, elapsed: number): void;
   dispose(): void;
+  applyQuality?(q: QualityPreset): void;
 }
 
 export class Engine {
@@ -47,9 +48,10 @@ export class Engine {
 
   public applyQuality(q: QualityPreset): void {
     this.quality = q;
-    const maxDpr = q === 'high' ? 2 : 1.25;
+    const maxDpr = q === 'high' ? 2 : q === 'medium' ? 1.25 : 1;
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, maxDpr));
-    this.renderer.shadowMap.enabled = true;
+    this.renderer.shadowMap.enabled = q !== 'low';
+    this.activeScene?.applyQuality?.(q);
   }
 
   public getQuality(): QualityPreset {
@@ -132,6 +134,7 @@ export class Engine {
       this.activeScene.dispose();
     }
     this.activeScene = next;
+    next.applyQuality?.(this.quality);
     this.onResize();
   }
 

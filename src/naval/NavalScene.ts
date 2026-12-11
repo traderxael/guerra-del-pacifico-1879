@@ -5,7 +5,7 @@ import { AudioEngine } from '../core/AudioEngine';
 import { ActiveScene, Engine } from '../core/Engine';
 import { VfxSystem } from '../core/VfxSystem';
 import { HISTORICAL_OUTCOMES } from '../data/historicalData';
-import { BattleStats, Faction, NavalHudState } from '../types/game';
+import { BattleStats, Faction, NavalHudState, QualityPreset } from '../types/game';
 import { NavalAI } from './NavalAI';
 import { NavalBallistics } from './NavalBallistics';
 import { OceanSurface } from './OceanShader';
@@ -610,6 +610,13 @@ export class NavalScene implements ActiveScene {
         statusBanner: this.statusBanner,
       });
     }
+  }
+
+  public applyQuality(q: QualityPreset): void {
+    const size = q === 'high' ? 2048 : q === 'medium' ? 1024 : 512;
+    this.sunLight.shadow.mapSize.set(size, size);
+    this.sunLight.shadow.map?.dispose();
+    this.sunLight.shadow.map = null;
   }
 
   public dispose(): void {

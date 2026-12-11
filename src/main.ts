@@ -8,7 +8,7 @@ import { VfxSystem } from './core/VfxSystem';
 import { LandScene } from './land/LandScene';
 import { NavalScene } from './naval/NavalScene';
 import { OceanSurface, getWaveHeightAndNormal } from './naval/OceanShader';
-import { BattleId, BattleStats, Faction, GameState } from './types/game';
+import { BattleId, BattleStats, Faction, GameState, QualityPreset } from './types/game';
 import { HudController } from './ui/HudController';
 import { MenuSystem } from './ui/MenuSystem';
 
@@ -132,7 +132,8 @@ class GameApp {
         return this.audio.isMuted();
       },
       onToggleQuality: () => {
-        const next = this.engine.getQuality() === 'high' ? 'medium' : 'high';
+        const order: QualityPreset[] = ['high', 'medium', 'low'];
+        const next = order[(order.indexOf(this.engine.getQuality()) + 1) % order.length];
         this.engine.applyQuality(next);
         return next;
       },

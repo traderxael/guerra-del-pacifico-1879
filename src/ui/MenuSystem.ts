@@ -10,6 +10,12 @@ export interface MenuCallbacks {
   onToggleQuality: () => QualityPreset;
 }
 
+const QUALITY_LABELS: Record<QualityPreset, string> = {
+  low: 'Bajo',
+  medium: 'Medio',
+  high: 'Alto',
+};
+
 export class MenuSystem {
   private root = document.getElementById('menu-root')!;
   private selectedBattle: BattleId = 'iquique';
@@ -77,7 +83,7 @@ export class MenuSystem {
         <div class="menu-actions">
           <div style="display:flex;gap:10px;flex-wrap:wrap;">
             <button type="button" class="btn-ghost" id="btn-toggle-audio">Audio: ${this.isMuted ? 'Silenciado' : 'Activo'}</button>
-            <button type="button" class="btn-ghost" id="btn-toggle-quality">Gráficos: ${this.quality === 'high' ? 'Alto' : 'Medio'}</button>
+            <button type="button" class="btn-ghost" id="btn-toggle-quality">Gráficos: ${QUALITY_LABELS[this.quality]}</button>
           </div>
           <div style="display:flex;gap:12px;">
             <button type="button" class="btn-ghost" id="btn-open-dossier">Dossier Histórico</button>
@@ -178,7 +184,7 @@ export class MenuSystem {
           <button type="button" class="btn-brass" id="btn-resume">Reanudar Combate</button>
           <button type="button" class="btn-ghost" id="btn-replay-cin">Repetir Cinemática Inicial</button>
           <button type="button" class="btn-ghost" id="btn-pause-audio">Audio: ${this.isMuted ? 'Silenciado' : 'Activo'}</button>
-          <button type="button" class="btn-ghost" id="btn-pause-quality">Gráficos: ${this.quality === 'high' ? 'Alto' : 'Medio'}</button>
+          <button type="button" class="btn-ghost" id="btn-pause-quality">Gráficos: ${QUALITY_LABELS[this.quality]}</button>
           <button type="button" class="btn-ghost" id="btn-exit-menu">Regresar al Menú Principal</button>
         </div>
       </div>

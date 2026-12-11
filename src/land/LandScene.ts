@@ -5,7 +5,7 @@ import { AudioEngine } from '../core/AudioEngine';
 import { ActiveScene, Engine } from '../core/Engine';
 import { VfxSystem } from '../core/VfxSystem';
 import { HISTORICAL_OUTCOMES } from '../data/historicalData';
-import { BattleStats, Faction, LandHudState, SquadOrder } from '../types/game';
+import { BattleStats, Faction, LandHudState, QualityPreset, SquadOrder } from '../types/game';
 import { LandCombatSystem, SoldierTarget } from './LandCombatSystem';
 import { FortCannonMount, FortZone, MorroTerrain } from './MorroTerrain';
 import { PlayerController } from './PlayerController';
@@ -647,6 +647,13 @@ export class LandScene implements ActiveScene {
         suppression: this.player.suppression,
       });
     }
+  }
+
+  public applyQuality(q: QualityPreset): void {
+    const size = q === 'high' ? 2048 : q === 'medium' ? 1024 : 512;
+    this.sunLight.shadow.mapSize.set(size, size);
+    this.sunLight.shadow.map?.dispose();
+    this.sunLight.shadow.map = null;
   }
 
   public dispose(): void {
