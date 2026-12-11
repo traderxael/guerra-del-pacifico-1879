@@ -7,7 +7,7 @@ import { ActiveScene, Engine } from './core/Engine';
 import { VfxSystem } from './core/VfxSystem';
 import { LandScene } from './land/LandScene';
 import { NavalScene } from './naval/NavalScene';
-import { OceanSurface, getWaveHeightAndNormal } from './naval/OceanShader';
+import { OceanSurface, getWaveHeight } from './naval/OceanShader';
 import { BattleId, BattleStats, Faction, GameState, QualityPreset } from './types/game';
 import { HudController } from './ui/HudController';
 import { MenuSystem } from './ui/MenuSystem';
@@ -64,12 +64,10 @@ class MenuDioramaScene implements ActiveScene {
     this.ocean.update(elapsed);
     this.mixers.forEach((m) => m.update(dt));
 
-    const wH = getWaveHeightAndNormal(this.huascar.position.x, this.huascar.position.z, elapsed);
-    this.huascar.position.y = wH.height;
+    this.huascar.position.y = getWaveHeight(this.huascar.position.x, this.huascar.position.z, elapsed);
     this.huascar.rotation.z = Math.sin(elapsed * 0.9) * 0.03;
 
-    const wE = getWaveHeightAndNormal(this.esmeralda.position.x, this.esmeralda.position.z, elapsed);
-    this.esmeralda.position.y = wE.height;
+    this.esmeralda.position.y = getWaveHeight(this.esmeralda.position.x, this.esmeralda.position.z, elapsed);
     this.esmeralda.rotation.z = Math.cos(elapsed * 0.85) * 0.035;
 
     this.smokeTimer += dt;

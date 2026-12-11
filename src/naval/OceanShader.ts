@@ -13,36 +13,20 @@ export const PACIFIC_WAVES: WaveDef[] = [
   { dir: new THREE.Vector2(0.24, 0.97).normalize(), steepness: 0.06, wavelength: 7.5 },
 ];
 
-export function getWaveHeightAndNormal(
-  x: number,
-  z: number,
-  time: number,
-  ampScale = 0.52
-): { height: number; normal: THREE.Vector3 } {
+// Solo se usa la altura: ningún llamador lee la normal, y calcularla obligaba
+// a reservar un Vector3 nuevo en cada consulta (varias por frame y por barco).
+export function getWaveHeight(x: number, z: number, time: number, ampScale = 0.52): number {
   let y = 0;
-  let nx = 0;
-  let nz = 0;
-  let ny = 1;
 
   for (const w of PACIFIC_WAVES) {
     const k = (Math.PI * 2.0) / w.wavelength;
     const c = Math.sqrt(9.81 / k);
     const d = w.dir;
     const f = k * (d.x * x + d.y * z - c * time);
-    const a = (w.steepness / k) * ampScale;
-
-    const sinF = Math.sin(f);
-    const cosF = Math.cos(f);
-    y += a * sinF;
-    nx -= d.x * w.steepness * ampScale * cosF;
-    nz -= d.y * w.steepness * ampScale * cosF;
-    ny -= w.steepness * ampScale * sinF * 0.25;
+    y += (w.steepness / k) * ampScale * Math.sin(f);
   }
 
-  return {
-    height: y,
-    normal: new THREE.Vector3(nx, ny, nz).normalize(),
-  };
+  return y;
 }
 
 export class OceanSurface {
