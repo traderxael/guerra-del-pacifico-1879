@@ -153,6 +153,12 @@ class GameApp {
       }
     });
 
+    document.addEventListener('visibilitychange', () => {
+      if (document.hidden && this.gameState === 'playing') {
+        this.pauseGame();
+      }
+    });
+
     this.exposeDebugApi();
     void this.boot();
   }
@@ -284,6 +290,7 @@ class GameApp {
         geometries: this.engine.renderer.info.memory.geometries,
         textures: this.engine.renderer.info.memory.textures,
         programs: this.engine.renderer.info.programs?.length ?? 0,
+        frame: this.engine.renderer.info.render.frame,
       }),
       getSceneStats: () => {
         const scene = this.engine.getActiveScene()?.scene;
