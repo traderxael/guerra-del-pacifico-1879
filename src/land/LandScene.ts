@@ -25,6 +25,7 @@ export class LandScene implements ActiveScene {
   private vfx: VfxSystem;
   private combat: LandCombatSystem;
   private aiSoldiers: AISoldier[] = [];
+  private allTargets: SoldierTarget[] = [];
   private playerTargetProxy: SoldierTarget;
 
   private playerFaction: Faction;
@@ -139,6 +140,9 @@ export class LandScene implements ActiveScene {
       );
     }
 
+    // La lista de objetivos no cambia durante la batalla: se arma una sola vez.
+    this.allTargets = [this.playerTargetProxy, ...this.aiSoldiers];
+
     this.audio.startAmbience('arica_wind');
   }
 
@@ -231,7 +235,18 @@ export class LandScene implements ActiveScene {
   }
 
   private getAllTargets(): SoldierTarget[] {
-    return [this.playerTargetProxy, ...this.aiSoldiers];
+    return this.allTargets;
+  }
+
+  private countAliveSoldiers(faction: Faction | null, onlyPlayerSquad: boolean): number {
+    let n = 0;
+    for (const s of this.aiSoldiers) {
+      if (!s.alive) continue;
+      if (faction !== null && s.faction !== faction) continue;
+      if (onlyPlayerSquad && !s.isPlayerSquad) continue;
+      n++;
+    }
+    return n;
   }
 
   private getObjectiveForFaction(faction: Faction, targets: SoldierTarget[]): THREE.Vector3 {
@@ -586,11 +601,11 @@ export class LandScene implements ActiveScene {
 
       const morroCapturedByChile = this.terrain.forts[2].owner === 'chile' && this.terrain.forts.every((f) => f.owner === 'chile');
       const chileLiving = (this.playerFaction === 'chile' ? (this.player.dead ? 0 : 1) : 0) +
-        this.aiSoldiers.filter((s) => s.faction === 'chile' && s.alive).length +
+        this.countAliveSoldiers('chile', false) +
         (this.playerFaction === 'chile' ? this.allyTickets : this.enemyTickets);
 
       const peruLiving = (this.playerFaction === 'peru' ? (this.player.dead ? 0 : 1) : 0) +
-        this.aiSoldiers.filter((s) => s.faction === 'peru' && s.alive).length +
+        this.countAliveSoldiers('peru', false) +
         (this.playerFaction === 'peru' ? this.allyTickets : this.enemyTickets);
 
       if (morroCapturedByChile) {
@@ -626,7 +641,7 @@ export class LandScene implements ActiveScene {
         isAiming: this.player.isAiming,
         isCrouching: this.player.isCrouching,
         squadOrder: this.player.squadOrder,
-        squadAlive: this.aiSoldiers.filter((s) => s.isPlayerSquad && s.alive).length,
+        squadAlive: this.countAliveSoldiers(null, true),
         allyTickets: this.allyTickets,
         enemyTickets: this.enemyTickets,
         headingDeg: Math.round(headingDeg),

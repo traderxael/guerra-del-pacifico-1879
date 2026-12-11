@@ -43,6 +43,9 @@ export class NavalScene implements ActiveScene {
   private isDragging = false;
   private mouseNDC = new THREE.Vector2(0, 0);
   private aimWorldPoint = new THREE.Vector3();
+  private aimRaycaster = new THREE.Raycaster();
+  private seaPlane = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
+  private aimHitPoint = new THREE.Vector3();
   private aimRing: THREE.Mesh;
   private sunLight: THREE.DirectionalLight;
 
@@ -545,13 +548,10 @@ export class NavalScene implements ActiveScene {
       this.playerShip.steerRudder(steer, dt);
 
       // Raycast mouse to sea plane y=0 for aim reticle
-      const raycaster = new THREE.Raycaster();
-      raycaster.setFromCamera(this.mouseNDC, this.camera);
-      const seaPlane = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
-      const hitPt = new THREE.Vector3();
-      if (raycaster.ray.intersectPlane(seaPlane, hitPt)) {
+      this.aimRaycaster.setFromCamera(this.mouseNDC, this.camera);
+      if (this.aimRaycaster.ray.intersectPlane(this.seaPlane, this.aimHitPoint)) {
         // Clamp aim point to sensible tactical range
-        const offset = hitPt.sub(this.playerShip.root.position);
+        const offset = this.aimHitPoint.sub(this.playerShip.root.position);
         if (offset.length() > 750) offset.setLength(750);
         this.aimWorldPoint.copy(this.playerShip.root.position).add(offset);
       } else {
