@@ -274,10 +274,34 @@ class GameApp {
   }
 
   private exposeDebugApi(): void {
+    const debugRequested = new URLSearchParams(window.location.search).has('debug');
+    if (!import.meta.env.DEV && !debugRequested) return;
     (window as unknown as { __GAME__: unknown }).__GAME__ = {
       getState: () => this.gameState,
       getFps: () => this.engine.getFps(),
       getLoadedModels: () => this.assets.getLoadedKeys(),
+      getRendererInfo: () => ({
+        geometries: this.engine.renderer.info.memory.geometries,
+        textures: this.engine.renderer.info.memory.textures,
+        programs: this.engine.renderer.info.programs?.length ?? 0,
+      }),
+      getSceneStats: () => {
+        const scene = this.engine.getActiveScene()?.scene;
+        if (!scene) return null;
+        let skinnedMeshes = 0;
+        const skeletons = new Set<THREE.Skeleton>();
+        let boneTextures = 0;
+        scene.traverse((obj) => {
+          const sm = obj as THREE.SkinnedMesh;
+          if (!sm.isSkinnedMesh) return;
+          skinnedMeshes++;
+          if (!skeletons.has(sm.skeleton)) {
+            skeletons.add(sm.skeleton);
+            if (sm.skeleton.boneTexture) boneTextures++;
+          }
+        });
+        return { skinnedMeshes, skeletons: skeletons.size, boneTextures };
+      },
       startBattle: (battle: BattleId, faction: Faction) => this.startBattle(battle, faction),
       skipCinematic: () => this.cinematics.skip(),
       togglePerspective: () => {
