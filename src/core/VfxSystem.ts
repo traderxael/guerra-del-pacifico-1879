@@ -17,7 +17,13 @@ interface FlashLight {
   light: THREE.PointLight;
   age: number;
   maxAge: number;
+  active: boolean;
 }
+
+// Adding or removing a light changes NUM_POINT_LIGHTS, which is part of every
+// lit material's shader program key. A fixed pool keeps that count constant, so
+// muzzle flashes and explosions never trigger a program switch mid-combat.
+const FLASH_POOL_SIZE = 3;
 
 export class VfxSystem {
   private readonly maxParticles = 420;
@@ -27,6 +33,9 @@ export class VfxSystem {
   private flashes: FlashLight[] = [];
   private scene: THREE.Scene;
   private wind = new THREE.Vector3(2.4, 0.35, -1.1);
+  private zeroMatrix = new THREE.Matrix4().makeScale(0, 0, 0);
+  private mistColor = new THREE.Color(0x9aa5b0);
+  private scratchColor = new THREE.Color();
 
   constructor(scene: THREE.Scene) {
     this.scene = scene;
@@ -42,6 +51,12 @@ export class VfxSystem {
     this.mesh = new THREE.InstancedMesh(geo, mat, this.maxParticles);
     this.mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
     this.mesh.frustumCulled = false;
+
+    for (let i = 0; i < FLASH_POOL_SIZE; i++) {
+      const light = new THREE.PointLight(0xffaa44, 0, 10);
+      this.scene.add(light);
+      this.flashes.push({ light, age: 0, maxAge: 0, active: false });
+    }
 
     const zero = new THREE.Matrix4().makeScale(0, 0, 0);
     const white = new THREE.Color(1, 1, 1);
@@ -86,6 +101,26 @@ export class VfxSystem {
     this.wind.copy(w);
   }
 
+  private spawnFlash(
+    pos: THREE.Vector3,
+    colorHex: number,
+    intensity: number,
+    distance: number,
+    maxAge: number
+  ): void {
+    let slot = this.flashes.find((f) => !f.active);
+    if (!slot) {
+      slot = this.flashes.reduce((a, b) => (a.age / a.maxAge > b.age / b.maxAge ? a : b));
+    }
+    slot.active = true;
+    slot.age = 0;
+    slot.maxAge = maxAge;
+    slot.light.color.setHex(colorHex);
+    slot.light.intensity = intensity;
+    slot.light.distance = distance;
+    slot.light.position.copy(pos);
+  }
+
   private spawn(
     pos: THREE.Vector3,
     vel: THREE.Vector3,
@@ -114,10 +149,13 @@ export class VfxSystem {
 
   public spawnMuzzleSmoke(pos: THREE.Vector3, dir: THREE.Vector3, isCannon = false): void {
     // Bright flash light
-    const light = new THREE.PointLight(0xffaa44, isCannon ? 18 : 6, isCannon ? 35 : 10);
-    light.position.copy(pos).addScaledVector(dir, 0.35);
-    this.scene.add(light);
-    this.flashes.push({ light, age: 0, maxAge: isCannon ? 0.18 : 0.08 });
+    this.spawnFlash(
+      pos.clone().addScaledVector(dir, 0.35),
+      0xffaa44,
+      isCannon ? 18 : 6,
+      isCannon ? 35 : 10,
+      isCannon ? 0.18 : 0.08
+    );
 
     // Flash sprite
     this.spawn(
@@ -195,10 +233,7 @@ export class VfxSystem {
   }
 
   public spawnPolvorinExplosion(pos: THREE.Vector3): void {
-    const light = new THREE.PointLight(0xff7722, 30, 65);
-    light.position.copy(pos).add(new THREE.Vector3(0, 2, 0));
-    this.scene.add(light);
-    this.flashes.push({ light, age: 0, maxAge: 0.45 });
+    this.spawnFlash(pos.clone().add(new THREE.Vector3(0, 2, 0)), 0xff7722, 30, 65, 0.45);
 
     for (let i = 0; i < 24; i++) {
       const vel = new THREE.Vector3(
@@ -235,19 +270,19 @@ export class VfxSystem {
   }
 
   public update(dt: number, camera: THREE.Camera): void {
-    for (let i = this.flashes.length - 1; i >= 0; i--) {
-      const fl = this.flashes[i];
+    for (const fl of this.flashes) {
+      if (!fl.active) continue;
       fl.age += dt;
       if (fl.age >= fl.maxAge) {
-        this.scene.remove(fl.light);
-        this.flashes.splice(i, 1);
+        fl.active = false;
+        fl.light.intensity = 0;
       } else {
         fl.light.intensity *= Math.max(0, 1 - dt * 10);
       }
     }
 
     const camQuat = camera.quaternion;
-    const zero = new THREE.Matrix4().makeScale(0, 0, 0);
+    const zero = this.zeroMatrix;
 
     for (let i = 0; i < this.maxParticles; i++) {
       const p = this.particles[i];
@@ -278,9 +313,8 @@ export class VfxSystem {
       this.mesh.setMatrixAt(i, this.dummy.matrix);
 
       // Blend gently toward atmospheric mist instead of darkening into black blobs
-      const mistCol = new THREE.Color(0x9aa5b0);
-      const fadeCol = p.color.clone().lerp(mistCol, t * 0.65);
-      this.mesh.setColorAt(i, fadeCol);
+      this.scratchColor.copy(p.color).lerp(this.mistColor, t * 0.65);
+      this.mesh.setColorAt(i, this.scratchColor);
     }
 
     this.mesh.instanceMatrix.needsUpdate = true;
