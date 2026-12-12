@@ -196,10 +196,13 @@ export class NavalScene implements ActiveScene {
       const e = ev as KeyboardEvent;
       this.keys.add(e.code);
       if (this.cinematics.isPlaying() || this.ended) return;
+      // El auto-repeat del sistema volvería a sumar un paso de telégrafo por
+      // cada evento repetido: mantener W pulsada saturaba a 3 en dos eventos.
+      if (e.repeat) return;
 
       if (e.code === 'KeyW') this.playerShip.adjustTelegraph(1);
       if (e.code === 'KeyS') this.playerShip.adjustTelegraph(-1);
-      if (e.code === 'KeyC') {
+      if (e.code === 'KeyC' || e.code === 'KeyV') {
         this.cameraMode = this.cameraMode === 'tactical' ? 'bridge' : 'tactical';
       }
       if (e.code === 'KeyM') {
@@ -223,6 +226,11 @@ export class NavalScene implements ActiveScene {
     this.addEv(window, 'keyup', (ev) => {
       this.keys.delete((ev as KeyboardEvent).code);
     });
+
+    // Sin esto, perder el foco con A pulsada deja el barco girando: el keyup
+    // nunca llega y la tecla queda en el Set para siempre.
+    this.addEv(window, 'blur', () => this.keys.clear());
+    this.addEv(document, 'pointerlockchange', () => this.keys.clear());
 
     const canvas = document.getElementById('game-canvas')!;
     this.addEv(canvas, 'mousedown', (ev) => {
