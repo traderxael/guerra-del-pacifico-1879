@@ -125,6 +125,11 @@ export class PlayerController {
     this.tpRoot.visible = false;
     scene.add(this.tpRoot);
 
+    const tpSocket = this.tpSoldier.getObjectByName('WeaponSocket');
+    if (tpSocket) {
+      tpSocket.add(assets.cloneStatic(rifleKey).scene);
+    }
+
     this.tpMixer = new THREE.AnimationMixer(this.tpSoldier);
     for (const clip of tpLoaded.animations) {
       const act = this.tpMixer.clipAction(clip);
@@ -516,7 +521,7 @@ export class PlayerController {
     mixer.uncacheRoot(root);
     root.traverse((obj) => {
       const skinned = obj as THREE.SkinnedMesh;
-      if (skinned.isSkinnedMesh) {
+      if (skinned.isSkinnedMesh && !obj.userData.sharedSkeleton) {
         skinned.skeleton.dispose();
       }
     });
