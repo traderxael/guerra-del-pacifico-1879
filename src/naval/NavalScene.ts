@@ -5,7 +5,7 @@ import { AudioEngine } from '../core/AudioEngine';
 import { ActiveScene, Engine } from '../core/Engine';
 import { VfxSystem } from '../core/VfxSystem';
 import { HISTORICAL_OUTCOMES } from '../data/historicalData';
-import { BattleStats, Faction, NavalHudState } from '../types/game';
+import { BattleStats, Faction, NavalHudState, QualityPreset } from '../types/game';
 import { NavalAI } from './NavalAI';
 import { NavalBallistics } from './NavalBallistics';
 import { OceanSurface } from './OceanShader';
@@ -43,12 +43,16 @@ export class NavalScene implements ActiveScene {
   private isDragging = false;
   private mouseNDC = new THREE.Vector2(0, 0);
   private aimWorldPoint = new THREE.Vector3();
+  private aimRaycaster = new THREE.Raycaster();
+  private seaPlane = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
+  private aimHitPoint = new THREE.Vector3();
   private aimRing: THREE.Mesh;
+  private sunLight: THREE.DirectionalLight;
 
-  private battleStartTime = 0;
   private battleDuration = 0;
   private ended = false;
   private ramCinematicCooldown = 0;
+  private boardingCooldown = 0;
   private statusBanner = '';
   private statusBannerTimer = 0;
 
@@ -77,18 +81,18 @@ export class NavalScene implements ActiveScene {
     const hemi = new THREE.HemisphereLight(0xd7ecff, 0x264459, 0.85);
     this.scene.add(hemi);
 
-    const sun = new THREE.DirectionalLight(0xfff1d6, 2.8);
-    sun.position.set(220, 145, -180);
-    sun.castShadow = true;
-    sun.shadow.mapSize.set(2048, 2048);
-    sun.shadow.camera.near = 20;
-    sun.shadow.camera.far = 900;
+    this.sunLight = new THREE.DirectionalLight(0xfff1d6, 2.8);
+    this.sunLight.position.set(220, 145, -180);
+    this.sunLight.castShadow = true;
+    this.sunLight.shadow.mapSize.set(2048, 2048);
+    this.sunLight.shadow.camera.near = 20;
+    this.sunLight.shadow.camera.far = 900;
     const d = 240;
-    sun.shadow.camera.left = -d;
-    sun.shadow.camera.right = d;
-    sun.shadow.camera.top = d;
-    sun.shadow.camera.bottom = -d;
-    this.scene.add(sun);
+    this.sunLight.shadow.camera.left = -d;
+    this.sunLight.shadow.camera.right = d;
+    this.sunLight.shadow.camera.top = d;
+    this.sunLight.shadow.camera.bottom = -d;
+    this.scene.add(this.sunLight);
 
     this.ocean = new OceanSurface(2600, 160, new THREE.Color('#9cb4c9'), 0.00075);
     this.scene.add(this.ocean.mesh);
@@ -239,9 +243,11 @@ export class NavalScene implements ActiveScene {
   }
 
   private tryBoardingAction(): void {
+    if (this.boardingCooldown > 0) return;
     const dist = this.playerShip.root.position.distanceTo(this.enemyShip.root.position);
     if (dist > 44 || this.playerShip.sunk || this.enemyShip.sunk) return;
 
+    this.boardingCooldown = 6;
     this.audio.playBugleCall('charge');
     this.vfx.spawnShipImpact(this.enemyShip.root.position.clone().add(new THREE.Vector3(0, 2.5, 0)), false);
     this.enemyShip.state.crew = Math.max(0, this.enemyShip.state.crew - 28);
@@ -370,7 +376,7 @@ export class NavalScene implements ActiveScene {
         },
       ],
       onComplete: () => {
-        this.battleStartTime = performance.now();
+        this.battleDuration = 0;
         this.camera.fov = 50;
         this.camera.updateProjectionMatrix();
         onGameplayStart();
@@ -525,6 +531,7 @@ export class NavalScene implements ActiveScene {
   public update(dt: number, elapsed: number): void {
     this.ocean.update(elapsed);
     this.ramCinematicCooldown = Math.max(0, this.ramCinematicCooldown - dt);
+    this.boardingCooldown = Math.max(0, this.boardingCooldown - dt);
     if (this.statusBannerTimer > 0) {
       this.statusBannerTimer = Math.max(0, this.statusBannerTimer - dt);
       if (this.statusBannerTimer === 0) this.statusBanner = '';
@@ -534,20 +541,17 @@ export class NavalScene implements ActiveScene {
 
     // Player steering & turret aiming
     if (!isCutscene && !this.ended) {
-      this.battleDuration = (performance.now() - this.battleStartTime) * 0.001;
+      this.battleDuration += dt;
       let steer = 0;
       if (this.keys.has('KeyA')) steer -= 1;
       if (this.keys.has('KeyD')) steer += 1;
       this.playerShip.steerRudder(steer, dt);
 
       // Raycast mouse to sea plane y=0 for aim reticle
-      const raycaster = new THREE.Raycaster();
-      raycaster.setFromCamera(this.mouseNDC, this.camera);
-      const seaPlane = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
-      const hitPt = new THREE.Vector3();
-      if (raycaster.ray.intersectPlane(seaPlane, hitPt)) {
+      this.aimRaycaster.setFromCamera(this.mouseNDC, this.camera);
+      if (this.aimRaycaster.ray.intersectPlane(this.seaPlane, this.aimHitPoint)) {
         // Clamp aim point to sensible tactical range
-        const offset = hitPt.sub(this.playerShip.root.position);
+        const offset = this.aimHitPoint.sub(this.playerShip.root.position);
         if (offset.length() > 750) offset.setLength(750);
         this.aimWorldPoint.copy(this.playerShip.root.position).add(offset);
       } else {
@@ -608,6 +612,13 @@ export class NavalScene implements ActiveScene {
     }
   }
 
+  public applyQuality(q: QualityPreset): void {
+    const size = q === 'high' ? 2048 : q === 'medium' ? 1024 : 512;
+    this.sunLight.shadow.mapSize.set(size, size);
+    this.sunLight.shadow.map?.dispose();
+    this.sunLight.shadow.map = null;
+  }
+
   public dispose(): void {
     this.audio.stopAmbience();
     for (const [t, e, fn] of this.listeners) {
@@ -617,6 +628,7 @@ export class NavalScene implements ActiveScene {
     this.vfx.dispose();
     this.ballistics.dispose();
     this.ocean.dispose();
+    this.sunLight.dispose();
     this.disposables.forEach((d) => d.dispose());
   }
 }

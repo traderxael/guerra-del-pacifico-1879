@@ -31,6 +31,7 @@ export class PlayerController {
   private readonly terrain: MorroTerrain;
   private readonly audio: AudioEngine;
   private readonly vfx: VfxSystem;
+  private readonly scene: THREE.Scene;
 
   // 1st-person viewmodel
   private viewModelGroup = new THREE.Group();
@@ -87,6 +88,7 @@ export class PlayerController {
     this.terrain = terrain;
     this.audio = audio;
     this.vfx = vfx;
+    this.scene = scene;
     this.position = startPos.clone();
     this.yaw = startYaw;
     this.onFireCb = callbacks.onFire;
@@ -122,6 +124,11 @@ export class PlayerController {
     this.tpRoot.position.copy(this.position);
     this.tpRoot.visible = false;
     scene.add(this.tpRoot);
+
+    const tpSocket = this.tpSoldier.getObjectByName('WeaponSocket');
+    if (tpSocket) {
+      tpSocket.add(assets.cloneStatic(rifleKey).scene);
+    }
 
     this.tpMixer = new THREE.AnimationMixer(this.tpSoldier);
     for (const clip of tpLoaded.animations) {
@@ -496,7 +503,10 @@ export class PlayerController {
       t.removeEventListener(e, fn);
     }
     this.listeners = [];
+    this.disposeRigged(this.vmMixer, this.vmRifle);
+    this.disposeRigged(this.tpMixer, this.tpSoldier);
     camera.remove(this.viewModelGroup);
+    this.scene.remove(this.tpRoot);
     if (document.pointerLockElement) {
       try {
         document.exitPointerLock();
@@ -504,5 +514,17 @@ export class PlayerController {
         // ignore
       }
     }
+  }
+
+  private disposeRigged(mixer: THREE.AnimationMixer, root: THREE.Object3D): void {
+    mixer.stopAllAction();
+    mixer.uncacheRoot(root);
+    root.traverse((obj) => {
+      const skinned = obj as THREE.SkinnedMesh;
+      if (skinned.isSkinnedMesh && !obj.userData.sharedSkeleton) {
+        skinned.skeleton.dispose();
+      }
+    });
+    // Geometry and materials are shared with the AssetManager cache: never dispose them here.
   }
 }
