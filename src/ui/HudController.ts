@@ -15,11 +15,17 @@ const ORDER_LABELS: Record<SquadOrder, string> = {
   charge: '[4] ¡Bayoneta!',
 };
 
+const ORDERS: SquadOrder[] = ['follow', 'advance', 'hold', 'charge'];
+
+type Refs = Record<string, HTMLElement>;
+
 export class HudController {
   private root = document.getElementById('hud-root')!;
   private dmgVig = document.getElementById('damage-vignette')!;
   private supVig = document.getElementById('suppression-vignette')!;
   private lastRenderMs = 0;
+  private mode: 'land' | 'naval' | null = null;
+  private refs: Refs = {};
 
   private shouldThrottle(): boolean {
     const now = performance.now();
@@ -31,13 +37,104 @@ export class HudController {
   public hide(): void {
     this.root.classList.add('hidden');
     this.root.innerHTML = '';
+    this.mode = null;
+    this.refs = {};
     this.dmgVig.style.opacity = '0';
     this.supVig.style.opacity = '0';
+  }
+
+  private setText(ref: string, value: string): void {
+    const el = this.refs[ref];
+    if (el && el.textContent !== value) el.textContent = value;
+  }
+
+  private setWidth(ref: string, pct: number): void {
+    const el = this.refs[ref];
+    const value = `${pct}%`;
+    if (el && el.style.width !== value) el.style.width = value;
+  }
+
+  private setColor(ref: string, value: string): void {
+    const el = this.refs[ref];
+    if (el && el.style.color !== value) el.style.color = value;
+  }
+
+  private setBorderColor(ref: string, value: string): void {
+    const el = this.refs[ref];
+    if (el && el.style.borderColor !== value) el.style.borderColor = value;
+  }
+
+  private setShown(ref: string, shown: boolean): void {
+    const el = this.refs[ref];
+    const value = shown ? '' : 'none';
+    if (el && el.style.display !== value) el.style.display = value;
+  }
+
+  private setClass(ref: string, value: string): void {
+    const el = this.refs[ref];
+    if (el && el.className !== value) el.className = value;
+  }
+
+  private build(mode: 'land' | 'naval', html: string): void {
+    this.root.innerHTML = html;
+    this.refs = {};
+    this.root.querySelectorAll<HTMLElement>('[data-ref]').forEach((el) => {
+      this.refs[el.dataset.ref as string] = el;
+    });
+    this.mode = mode;
   }
 
   public updateLand(s: LandHudState): void {
     if (this.shouldThrottle()) return;
     this.root.classList.remove('hidden');
+
+    if (this.mode !== 'land') {
+      this.build(
+        'land',
+        `
+        <div class="crosshair" data-ref="crosshair"></div>
+
+        <div class="hud-panel compass-bar">
+          <div class="compass-heading" data-ref="heading"></div>
+          <div class="forts-strip">
+            <div class="fort-pill" data-ref="pill0"><span data-ref="fortName0"></span><span style="color:var(--brass);" data-ref="fortDist0"></span></div>
+            <div class="fort-pill" data-ref="pill1"><span data-ref="fortName1"></span><span style="color:var(--brass);" data-ref="fortDist1"></span></div>
+            <div class="fort-pill" data-ref="pill2"><span data-ref="fortName2"></span><span style="color:var(--brass);" data-ref="fortDist2"></span></div>
+          </div>
+        </div>
+
+        <div class="ticket-row">
+          <div class="ticket-badge" data-ref="allyBadge">ALIADOS: <strong data-ref="allyTickets"></strong> · ESCUADRA: <strong data-ref="squadAlive"></strong></div>
+          <div class="ticket-badge">ENEMIGOS: <strong data-ref="enemyTickets"></strong></div>
+        </div>
+
+        <div class="interact-banner" data-ref="interact"></div>
+
+        <div class="hud-panel hud-bottom-left">
+          <div class="meter-row">
+            <div class="meter-label"><span>INTEGRIDAD</span><span data-ref="hpValue"></span></div>
+            <div class="meter-track"><div class="meter-fill hp" data-ref="hpFill"></div></div>
+          </div>
+          <div class="meter-row">
+            <div class="meter-label"><span data-ref="stamLabel"></span><span data-ref="stamValue"></span></div>
+            <div class="meter-track"><div class="meter-fill stam" data-ref="stamFill"></div></div>
+          </div>
+          <div class="squad-orders">
+            ${ORDERS.map((o) => `<span class="order-chip" data-ref="order-${o}">${ORDER_LABELS[o]}</span>`).join('')}
+          </div>
+        </div>
+
+        <div class="hud-panel hud-bottom-right">
+          <div class="weapon-title" data-ref="weaponName"></div>
+          <div class="ammo-status" data-ref="ammoStatus"></div>
+          <div style="font-size:12px;color:var(--parchment-muted);">
+            [F] Bayoneta · [H] Vendaje (<span data-ref="bandages"></span>) · [Esc] Pausa
+          </div>
+        </div>
+      `
+      );
+    }
+
     const ammoLabel =
       s.ammoState === 'loaded'
         ? 'CARTUCHO LISTO (1/1)'
@@ -45,134 +142,165 @@ export class HudController {
         ? `RECARGANDO ${Math.round(s.reloadProgress * 100)}%`
         : 'DESCARGADO — PULSA [R]';
 
-    const orders: SquadOrder[] = ['follow', 'advance', 'hold', 'charge'];
     this.dmgVig.style.opacity = s.health < 45 ? String((45 - s.health) / 55) : '0';
     this.supVig.style.opacity = String(Math.min(0.85, s.suppression * 0.75));
 
-    this.root.innerHTML = `
-      ${!s.isAiming && s.perspective === '1p' ? '<div class="crosshair"></div>' : ''}
-      ${s.perspective === '3p' ? '<div class="crosshair"></div>' : ''}
+    this.setShown('crosshair', (!s.isAiming && s.perspective === '1p') || s.perspective === '3p');
 
-      <div class="hud-panel compass-bar">
-        <div class="compass-heading">RUMBO ${String(s.headingDeg).padStart(3, '0')}° · VISTA: ${s.perspective === '1p' ? '1.ª PERSONA' : '3.ª PERSONA'} [V]</div>
-        <div class="forts-strip">
-          ${s.forts
-            .map(
-              (f) => `
-              <div class="fort-pill ${f.owner}">
-                <span>${f.name}</span>
-                <span style="color:var(--brass);">${f.distanceMeters}m</span>
-              </div>
-            `
-            )
-            .join('')}
-        </div>
-      </div>
+    this.setText(
+      'heading',
+      `RUMBO ${String(s.headingDeg).padStart(3, '0')}° · VISTA: ${s.perspective === '1p' ? '1.ª PERSONA' : '3.ª PERSONA'} [V]`
+    );
 
-      <div class="ticket-row">
-        <div class="ticket-badge" style="border-color:${s.faction === 'chile' ? '#5c96db' : '#df5d68'};">
-          ALIADOS: <strong>${s.allyTickets}</strong> · ESCUADRA: <strong>${s.squadAlive}</strong>
-        </div>
-        <div class="ticket-badge">
-          ENEMIGOS: <strong>${s.enemyTickets}</strong>
-        </div>
-      </div>
+    for (let i = 0; i < 3; i++) {
+      const f = s.forts[i];
+      if (!f) continue;
+      this.setClass(`pill${i}`, `fort-pill ${f.owner}`);
+      this.setText(`fortName${i}`, f.name);
+      this.setText(`fortDist${i}`, `${f.distanceMeters}m`);
+    }
 
-      ${s.interactPrompt ? `<div class="interact-banner">${s.interactPrompt}</div>` : ''}
+    this.setBorderColor('allyBadge', s.faction === 'chile' ? '#5c96db' : '#df5d68');
+    this.setText('allyTickets', String(s.allyTickets));
+    this.setText('squadAlive', String(s.squadAlive));
+    this.setText('enemyTickets', String(s.enemyTickets));
 
-      <div class="hud-panel hud-bottom-left">
-        <div class="meter-row">
-          <div class="meter-label"><span>INTEGRIDAD</span><span>${s.health}%</span></div>
-          <div class="meter-track"><div class="meter-fill hp" style="width:${s.health}%"></div></div>
-        </div>
-        <div class="meter-row">
-          <div class="meter-label"><span>ESTAMINA · ${s.isCrouching ? 'AGACHADO' : 'DE PIE'}</span><span>${s.stamina}%</span></div>
-          <div class="meter-track"><div class="meter-fill stam" style="width:${s.stamina}%"></div></div>
-        </div>
-        <div class="squad-orders">
-          ${orders
-            .map((o) => `<span class="order-chip ${s.squadOrder === o ? 'active' : ''}">${ORDER_LABELS[o]}</span>`)
-            .join('')}
-        </div>
-      </div>
+    this.setShown('interact', s.interactPrompt !== '');
+    this.setText('interact', s.interactPrompt);
 
-      <div class="hud-panel hud-bottom-right">
-        <div class="weapon-title">${s.weaponName}</div>
-        <div class="ammo-status" style="color:${s.ammoState === 'loaded' ? 'var(--brass-bright)' : '#e68c5c'};">${ammoLabel}</div>
-        <div style="font-size:12px;color:var(--parchment-muted);">
-          [F] Bayoneta · [H] Vendaje (${s.bandages}) · [Esc] Pausa
-        </div>
-      </div>
-    `;
+    this.setText('hpValue', `${s.health}%`);
+    this.setWidth('hpFill', s.health);
+    this.setText('stamLabel', `ESTAMINA · ${s.isCrouching ? 'AGACHADO' : 'DE PIE'}`);
+    this.setText('stamValue', `${s.stamina}%`);
+    this.setWidth('stamFill', s.stamina);
+
+    for (const o of ORDERS) {
+      this.setClass(`order-${o}`, s.squadOrder === o ? 'order-chip active' : 'order-chip');
+    }
+
+    this.setText('weaponName', s.weaponName);
+    this.setText('ammoStatus', ammoLabel);
+    this.setColor('ammoStatus', s.ammoState === 'loaded' ? 'var(--brass-bright)' : '#e68c5c');
+    this.setText('bandages', String(s.bandages));
   }
 
   public updateNaval(s: NavalHudState): void {
     if (this.shouldThrottle()) return;
     this.root.classList.remove('hidden');
-    this.dmgVig.style.opacity = s.playerShip.hull < 40 ? String((40 - s.playerShip.hull) / 55) : '0';
-    this.supVig.style.opacity = '0';
+
+    if (this.mode !== 'naval') {
+      this.build(
+        'naval',
+        `
+        <div class="naval-top-bar">
+          <div class="hud-panel naval-ship-card">
+            <div class="meter-label"><strong style="color:var(--brass-bright);" data-ref="pName"></strong><span data-ref="pHull"></span></div>
+            <div class="meter-track"><div class="meter-fill hp" data-ref="pHullFill"></div></div>
+            <div class="meter-label" style="margin-top:4px;"><span data-ref="pCrew"></span><span data-ref="pFlood"></span></div>
+          </div>
+
+          <div class="hud-panel naval-range-pill">
+            <div>DISTANCIA: <strong data-ref="distance"></strong></div>
+            <div data-ref="bearing"></div>
+          </div>
+
+          <div class="hud-panel naval-ship-card">
+            <div class="meter-label"><strong data-ref="eName"></strong><span data-ref="eHull"></span></div>
+            <div class="meter-track"><div class="meter-fill hp" data-ref="eHullFill"></div></div>
+            <div class="meter-label" style="margin-top:4px;"><span data-ref="eFire"></span><span data-ref="eFlood"></span></div>
+          </div>
+        </div>
+
+        <div class="naval-banner" data-ref="banner"></div>
+        <div class="interact-banner" data-ref="boarding"></div>
+        <div class="interact-banner" data-ref="ram"></div>
+
+        <div class="hud-panel telegraph-box">
+          <div class="weapon-title" style="font-size:13px;">TELÉGRAFO Y TIMÓN</div>
+          <div style="font-family:var(--font-mono);font-size:12px;margin:4px 0;">
+            Máquinas [W/S]: <strong style="color:var(--brass-bright);" data-ref="telegraph"></strong>
+          </div>
+          <div style="font-family:var(--font-mono);font-size:12px;margin-bottom:6px;" data-ref="speed"></div>
+          <div class="meter-row">
+            <div class="meter-label"><span>INUNDACIÓN</span><span data-ref="pFloodValue"></span></div>
+            <div class="meter-track"><div class="meter-fill flood" data-ref="pFloodFill"></div></div>
+          </div>
+          <div class="meter-row">
+            <div class="meter-label"><span>INCENDIO EN CUBIERTA</span><span data-ref="pFireValue"></span></div>
+            <div class="meter-track"><div class="meter-fill fire" data-ref="pFireFill"></div></div>
+          </div>
+        </div>
+
+        <div class="hud-panel naval-weapons-box">
+          <div class="weapon-title" style="font-size:13px;">ARTILLERÍA Y MANIOBRA</div>
+          <div class="meter-row" style="margin-top:6px;">
+            <div class="meter-label"><span data-ref="mainLabel"></span><span data-ref="mainValue"></span></div>
+            <div class="meter-track"><div class="meter-fill stam" data-ref="mainFill"></div></div>
+          </div>
+          <div class="meter-row">
+            <div class="meter-label"><span>PIEZAS SECUNDARIAS [Q]</span><span data-ref="altValue"></span></div>
+            <div class="meter-track"><div class="meter-fill stam" data-ref="altFill"></div></div>
+          </div>
+          <div style="font-size:12px;color:var(--parchment-muted);margin-top:6px;" data-ref="footer"></div>
+        </div>
+      `
+      );
+    }
 
     const p = s.playerShip;
     const e = s.enemyShip;
     const mainReady = p.reloadMain >= 0.99;
     const altReady = p.reloadAlt >= 0.99;
 
-    this.root.innerHTML = `
-      <div class="naval-top-bar">
-        <div class="hud-panel naval-ship-card">
-          <div class="meter-label"><strong style="color:var(--brass-bright);">${p.name}</strong><span>${Math.round(p.hull)}%</span></div>
-          <div class="meter-track"><div class="meter-fill hp" style="width:${p.hull}%"></div></div>
-          <div class="meter-label" style="margin-top:4px;"><span>Tripulación ${Math.round(p.crew)}%</span><span>Inund. ${Math.round(p.flooding)}%</span></div>
-        </div>
+    this.dmgVig.style.opacity = p.hull < 40 ? String((40 - p.hull) / 55) : '0';
+    this.supVig.style.opacity = '0';
 
-        <div class="hud-panel naval-range-pill">
-          <div>DISTANCIA: <strong>${s.distanceMeters} m</strong></div>
-          <div>DEMORA: ${String(s.bearingDeg).padStart(3, '0')}°</div>
-        </div>
+    this.setText('pName', p.name);
+    this.setText('pHull', `${Math.round(p.hull)}%`);
+    this.setWidth('pHullFill', p.hull);
+    this.setText('pCrew', `Tripulación ${Math.round(p.crew)}%`);
+    this.setText('pFlood', `Inund. ${Math.round(p.flooding)}%`);
 
-        <div class="hud-panel naval-ship-card">
-          <div class="meter-label"><strong>${e.name}</strong><span>${Math.round(e.hull)}%</span></div>
-          <div class="meter-track"><div class="meter-fill hp" style="width:${e.hull}%"></div></div>
-          <div class="meter-label" style="margin-top:4px;"><span>Fuego ${Math.round(e.fire)}%</span><span>Inund. ${Math.round(e.flooding)}%</span></div>
-        </div>
-      </div>
+    this.setText('distance', `${s.distanceMeters} m`);
+    this.setText('bearing', `DEMORA: ${String(s.bearingDeg).padStart(3, '0')}°`);
 
-      ${s.statusBanner ? `<div class="naval-banner">${s.statusBanner}</div>` : ''}
-      ${s.boardingReady ? '<div class="interact-banner">¡BUQUE ENEMIGO AL COSTADO! PULSA [E] AL ABORDAJE</div>' : ''}
-      ${s.ramReady ? '<div class="interact-banner">PROA ALINEADA — ¡MANTÉN TODA MÁQUINA PARA ESPOLONEAR!</div>' : ''}
+    this.setText('eName', e.name);
+    this.setText('eHull', `${Math.round(e.hull)}%`);
+    this.setWidth('eHullFill', e.hull);
+    this.setText('eFire', `Fuego ${Math.round(e.fire)}%`);
+    this.setText('eFlood', `Inund. ${Math.round(e.flooding)}%`);
 
-      <div class="hud-panel telegraph-box">
-        <div class="weapon-title" style="font-size:13px;">TELÉGRAFO Y TIMÓN</div>
-        <div style="font-family:var(--font-mono);font-size:12px;margin:4px 0;">
-          Máquinas [W/S]: <strong style="color:var(--brass-bright);">${TELEGRAPH_LABELS[p.telegraph] ?? p.telegraph}</strong>
-        </div>
-        <div style="font-family:var(--font-mono);font-size:12px;margin-bottom:6px;">
-          Velocidad: ${p.speedKnots.toFixed(1)} nudos · Timón: ${Math.round(p.rudderDeg)}° · Rumbo ${String(Math.round(p.headingDeg)).padStart(3, '0')}°
-        </div>
-        <div class="meter-row">
-          <div class="meter-label"><span>INUNDACIÓN</span><span>${Math.round(p.flooding)}%</span></div>
-          <div class="meter-track"><div class="meter-fill flood" style="width:${p.flooding}%"></div></div>
-        </div>
-        <div class="meter-row">
-          <div class="meter-label"><span>INCENDIO EN CUBIERTA</span><span>${Math.round(p.fire)}%</span></div>
-          <div class="meter-track"><div class="meter-fill fire" style="width:${p.fire}%"></div></div>
-        </div>
-      </div>
+    this.setShown('banner', s.statusBanner !== '');
+    this.setText('banner', s.statusBanner);
+    this.setShown('boarding', s.boardingReady);
+    this.setText('boarding', '¡BUQUE ENEMIGO AL COSTADO! PULSA [E] AL ABORDAJE');
+    this.setShown('ram', s.ramReady);
+    this.setText('ram', 'PROA ALINEADA — ¡MANTÉN TODA MÁQUINA PARA ESPOLONEAR!');
 
-      <div class="hud-panel naval-weapons-box">
-        <div class="weapon-title" style="font-size:13px;">ARTILLERÍA Y MANIOBRA</div>
-        <div class="meter-row" style="margin-top:6px;">
-          <div class="meter-label"><span>${p.faction === 'peru' ? 'TORRE COLES 300 LB [Clic Izq]' : 'ANDANADA LATERAL [Clic Izq]'}</span><span>${mainReady ? 'LISTA' : `${Math.round(p.reloadMain * 100)}%`}</span></div>
-          <div class="meter-track"><div class="meter-fill stam" style="width:${p.reloadMain * 100}%"></div></div>
-        </div>
-        <div class="meter-row">
-          <div class="meter-label"><span>PIEZAS SECUNDARIAS [Q]</span><span>${altReady ? 'LISTA' : `${Math.round(p.reloadAlt * 100)}%`}</span></div>
-          <div class="meter-track"><div class="meter-fill stam" style="width:${p.reloadAlt * 100}%"></div></div>
-        </div>
-        <div style="font-size:12px;color:var(--parchment-muted);margin-top:6px;">
-          [R] Control daños ${s.canDamageControl ? '(DISPONIBLE)' : p.damageControlCooldown > 0 ? `(${Math.ceil(p.damageControlCooldown)}s)` : ''} · [C] Vista (${s.cameraMode === 'bridge' ? 'Puente' : 'Táctica'})
-        </div>
-      </div>
-    `;
+    this.setText('telegraph', TELEGRAPH_LABELS[p.telegraph] ?? String(p.telegraph));
+    this.setText(
+      'speed',
+      `Velocidad: ${p.speedKnots.toFixed(1)} nudos · Timón: ${Math.round(p.rudderDeg)}° · Rumbo ${String(Math.round(p.headingDeg)).padStart(3, '0')}°`
+    );
+    this.setText('pFloodValue', `${Math.round(p.flooding)}%`);
+    this.setWidth('pFloodFill', p.flooding);
+    this.setText('pFireValue', `${Math.round(p.fire)}%`);
+    this.setWidth('pFireFill', p.fire);
+
+    this.setText('mainLabel', p.faction === 'peru' ? 'TORRE COLES 300 LB [Clic Izq]' : 'ANDANADA LATERAL [Clic Izq]');
+    this.setText('mainValue', mainReady ? 'LISTA' : `${Math.round(p.reloadMain * 100)}%`);
+    this.setWidth('mainFill', p.reloadMain * 100);
+    this.setText('altValue', altReady ? 'LISTA' : `${Math.round(p.reloadAlt * 100)}%`);
+    this.setWidth('altFill', p.reloadAlt * 100);
+
+    const damageControl = s.canDamageControl
+      ? '(DISPONIBLE)'
+      : p.damageControlCooldown > 0
+      ? `(${Math.ceil(p.damageControlCooldown)}s)`
+      : '';
+    this.setText(
+      'footer',
+      `[R] Control daños ${damageControl} · [C] Vista (${s.cameraMode === 'bridge' ? 'Puente' : 'Táctica'})`
+    );
   }
 }

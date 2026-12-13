@@ -3,7 +3,7 @@ import { AssetManager } from '../core/AssetManager';
 import { AudioEngine } from '../core/AudioEngine';
 import { VfxSystem } from '../core/VfxSystem';
 import { Faction, ShipDamageState } from '../types/game';
-import { getWaveHeightAndNormal } from './OceanShader';
+import { getWaveHeight } from './OceanShader';
 
 export interface ShipConfig {
   id: 'huascar' | 'esmeralda';
@@ -420,18 +420,18 @@ export class ShipController {
 
     // Buoyancy & ocean wave pitch/roll + sinking list
     const pos = this.root.position;
-    const waveC = getWaveHeightAndNormal(pos.x, pos.z, elapsed);
+    const waveC = getWaveHeight(pos.x, pos.z, elapsed);
     const bowP = pos.clone().addScaledVector(fwd, this.cfg.length * 0.36);
     const sternP = pos.clone().addScaledVector(fwd, -this.cfg.length * 0.36);
-    const hBow = getWaveHeightAndNormal(bowP.x, bowP.z, elapsed).height;
-    const hStern = getWaveHeightAndNormal(sternP.x, sternP.z, elapsed).height;
+    const hBow = getWaveHeight(bowP.x, bowP.z, elapsed);
+    const hStern = getWaveHeight(sternP.x, sternP.z, elapsed);
 
     const pitch = Math.atan2(hBow - hStern, this.cfg.length * 0.72) * 0.75;
     const right = this.getRight();
     const portP = pos.clone().addScaledVector(right, -this.cfg.beam * 0.42);
     const stbdP = pos.clone().addScaledVector(right, this.cfg.beam * 0.42);
-    const hPort = getWaveHeightAndNormal(portP.x, portP.z, elapsed).height;
-    const hStbd = getWaveHeightAndNormal(stbdP.x, stbdP.z, elapsed).height;
+    const hPort = getWaveHeight(portP.x, portP.z, elapsed);
+    const hStbd = getWaveHeight(stbdP.x, stbdP.z, elapsed);
     const waveRoll = Math.atan2(hPort - hStbd, this.cfg.beam * 0.84) * 0.75;
     const floodList = (this.state.flooding / 100) * 0.24;
 
@@ -440,7 +440,7 @@ export class ShipController {
     }
 
     const baseDraftLift = this.cfg.id === 'huascar' ? 0.45 : 0.15;
-    this.root.position.y = waveC.height + baseDraftLift - this.sinkProgress * 9.5 - (this.state.flooding / 100) * 1.1;
+    this.root.position.y = waveC + baseDraftLift - this.sinkProgress * 9.5 - (this.state.flooding / 100) * 1.1;
     this.model.rotation.x = pitch - this.sinkProgress * 0.28;
     this.model.rotation.z = waveRoll + floodList + this.sinkProgress * 0.38;
 

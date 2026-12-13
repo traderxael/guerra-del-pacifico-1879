@@ -12,7 +12,7 @@ export type GameState =
 
 export type SquadOrder = 'follow' | 'advance' | 'hold' | 'charge';
 export type CameraPerspective = '1p' | '3p';
-export type QualityPreset = 'high' | 'medium';
+export type QualityPreset = 'low' | 'medium' | 'high';
 
 export interface ShipDamageState {
   name: string;

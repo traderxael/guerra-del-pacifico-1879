@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { AudioEngine } from '../core/AudioEngine';
 import { VfxSystem } from '../core/VfxSystem';
 import { FiredProjectileSpec, ShipController } from './ShipController';
-import { getWaveHeightAndNormal } from './OceanShader';
+import { getWaveHeight } from './OceanShader';
 
 interface ActiveShell {
   mesh: THREE.Mesh;
@@ -89,7 +89,7 @@ export class NavalBallistics {
       }
 
       // Check water impact
-      const waterY = getWaveHeightAndNormal(nextPos.x, nextPos.z, elapsed).height;
+      const waterY = getWaveHeight(nextPos.x, nextPos.z, elapsed);
       if (nextPos.y <= waterY) {
         nextPos.y = waterY;
         vfx.spawnWaterSplash(nextPos, sh.caliber === 'heavy300');
