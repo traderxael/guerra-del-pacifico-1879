@@ -32,6 +32,18 @@ export class AssetManager {
   private loader = new GLTFLoader();
   private cache = new Map<ModelKey, GLTF>();
 
+  /**
+   * Plain clones keep the cached skeleton's reference, so whoever owns the
+   * clone must not dispose it.
+   */
+  private markSharedSkeleton(root: THREE.Object3D): void {
+    root.traverse((obj) => {
+      if ((obj as THREE.SkinnedMesh).isSkinnedMesh) {
+        obj.userData.sharedSkeleton = true;
+      }
+    });
+  }
+
   public async preloadAll(onProgress?: (loaded: number, total: number, label: string) => void): Promise<void> {
     const keys = Object.keys(MODEL_FILES) as ModelKey[];
     const total = keys.length;
@@ -105,6 +117,7 @@ export class AssetManager {
       throw new Error(`Model not preloaded: ${key}`);
     }
     const cloned = gltf.scene.clone(true);
+    this.markSharedSkeleton(cloned);
     return {
       scene: cloned,
       animations: gltf.animations.map((a) => a.clone()),
@@ -121,6 +134,7 @@ export class AssetManager {
       throw new Error(`Prop ${name} not found in fort_props.glb`);
     }
     const cloned = found.clone(true);
+    this.markSharedSkeleton(cloned);
     cloned.position.set(0, 0, 0);
     cloned.rotation.set(0, 0, 0);
     return cloned;

@@ -20,6 +20,7 @@ export class AISoldier implements SoldierTarget {
   private mixerRoot: THREE.Object3D;
   private scene: THREE.Scene;
   private actions: Record<string, THREE.AnimationAction> = {};
+  private activeAction: THREE.AnimationAction | null = null;
   private currentClip = '';
   private yaw = 0;
   private fireCooldown = 1.5 + Math.random() * 2.0;
@@ -50,6 +51,12 @@ export class AISoldier implements SoldierTarget {
     this.root.rotation.y = yaw;
     scene.add(this.root);
 
+    const socket = loaded.scene.getObjectByName('WeaponSocket');
+    if (socket) {
+      const rifle = assets.cloneStatic(faction === 'chile' ? 'rifle_comblain' : 'rifle_chassepot');
+      socket.add(rifle.scene);
+    }
+
     this.mixer = new THREE.AnimationMixer(loaded.scene);
     this.mixerRoot = loaded.scene;
     this.scene = scene;
@@ -65,16 +72,13 @@ export class AISoldier implements SoldierTarget {
   }
 
   public playClip(name: string): void {
-    if (this.currentClip === name) return;
     const act = this.actions[name];
-    if (!act) return;
-    const prev = this.actions[this.currentClip];
-    act.reset();
-    act.play();
-    if (prev) {
-      prev.crossFadeTo(act, 0.16, false);
-    }
+    if (!act || this.activeAction === act) return;
+    const prev = this.activeAction;
+    this.activeAction = act;
     this.currentClip = name;
+    if (prev) prev.fadeOut(0.16);
+    act.reset().setEffectiveWeight(1).fadeIn(0.16).play();
   }
 
   public takeDamage(dmg: number): void {
@@ -96,7 +100,6 @@ export class AISoldier implements SoldierTarget {
     this.fireCooldown = 1.2 + Math.random() * 1.5;
     this.actionLockTimer = 0;
     this.root.visible = true;
-    this.currentClip = '';
     this.playClip('Idle');
   }
 
@@ -258,11 +261,12 @@ export class AISoldier implements SoldierTarget {
     this.mixer.uncacheRoot(this.mixerRoot);
     this.root.traverse((obj) => {
       const skinned = obj as THREE.SkinnedMesh;
-      if (skinned.isSkinnedMesh) {
+      if (skinned.isSkinnedMesh && !obj.userData.sharedSkeleton) {
         skinned.skeleton.dispose();
       }
     });
     // Geometry and materials are shared with the AssetManager cache: never dispose them here.
+    // The attached rifle is a plain clone, so its skeleton belongs to the cache too.
     this.scene.remove(this.root);
   }
 }
