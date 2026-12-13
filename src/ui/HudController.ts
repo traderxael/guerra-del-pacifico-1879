@@ -229,6 +229,7 @@ export class HudController {
           <div class="event-item" data-ref="ev2"></div>
         </div>
 
+        <div class="crosshair" data-ref="crosshair"></div>
         <div class="naval-top-bar">
           <div class="hud-panel naval-ship-card">
             <div class="meter-label"><strong style="color:var(--brass-bright);" data-ref="pName"></strong><span data-ref="pHull"></span></div>

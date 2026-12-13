@@ -23,6 +23,11 @@ export interface NavalSceneCallbacks {
   onBattleEnd: (stats: BattleStats) => void;
 }
 
+// Orbit elevation of the third-person camera. Kept separate from the aim pitch
+// so the reticle can point at the horizon without dragging the camera down.
+const CAM_ORBIT_ELEVATION = 0.2;
+const MAX_AIM_RANGE = 750;
+
 export class NavalScene implements ActiveScene {
   public readonly scene = new THREE.Scene();
   public readonly camera: THREE.PerspectiveCamera;
@@ -46,16 +51,23 @@ export class NavalScene implements ActiveScene {
   private callbacks: NavalSceneCallbacks;
 
   private keys = new Set<string>();
-  private camYaw = 0.55;
-  private camPitch = 0.24;
+  // Yaw relative to the ship's heading, so the camera turns with the ship.
+  private camYawRel = 0.55;
+  // Aim elevation, independent from the orbit elevation so the reticle can
+  // reach the horizon while the camera stays above the ship.
+  private aimPitch = 0.06;
   private camDist = 94;
   private cameraMode: 'tactical' | 'bridge' = 'tactical';
-  private isDragging = false;
+  private pointerLocked = false;
+  private aimingDown = false;
+  private fireHeld = false;
   private mouseNDC = new THREE.Vector2(0, 0);
   private aimWorldPoint = new THREE.Vector3();
   private aimRaycaster = new THREE.Raycaster();
   private seaPlane = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
   private aimHitPoint = new THREE.Vector3();
+  private scratchDir = new THREE.Vector3();
+  private scratchLook = new THREE.Vector3();
   private aimRing: THREE.Mesh;
   private sunLight: THREE.DirectionalLight;
 
@@ -136,7 +148,8 @@ export class NavalScene implements ActiveScene {
       this.pushEvent('Punta Angamos — ¡División blindada chilena cierra el horizonte!');
     }
 
-    this.camYaw = this.playerShip.root.rotation.y + 0.55;
+    // Orient camera behind/beside player ship
+    this.camYawRel = 0.55;
 
     const ringGeo = new THREE.RingGeometry(4.2, 5.2, 32);
     ringGeo.rotateX(-Math.PI * 0.5);
@@ -230,33 +243,41 @@ export class NavalScene implements ActiveScene {
     // Sin esto, perder el foco con A pulsada deja el barco girando: el keyup
     // nunca llega y la tecla queda en el Set para siempre.
     this.addEv(window, 'blur', () => this.keys.clear());
-    this.addEv(document, 'pointerlockchange', () => this.keys.clear());
+    this.addEv(document, 'pointerlockchange', () => {
+      this.pointerLocked = document.pointerLockElement === document.getElementById('game-canvas');
+      this.keys.clear();
+    });
 
     const canvas = document.getElementById('game-canvas')!;
     this.addEv(canvas, 'mousedown', (ev) => {
       const e = ev as MouseEvent;
       if (this.cinematics.isPlaying() || this.ended) return;
-      if (e.button === 2) {
-        this.isDragging = true;
+      if (!this.pointerLocked) {
+        // Headless rejects the request; the click still has to work.
+        try {
+          const pending = canvas.requestPointerLock() as unknown as Promise<void> | undefined;
+          if (pending && typeof pending.catch === 'function') pending.catch(() => {});
+        } catch {
+          // pointer lock no disponible
+        }
       }
       if (e.button === 0) {
+        this.fireHeld = true;
         this.firePlayerMain();
       }
+      if (e.button === 2) this.aimingDown = true;
     });
 
     this.addEv(window, 'mouseup', (ev) => {
       const e = ev as MouseEvent;
-      if (e.button === 2) this.isDragging = false;
+      if (e.button === 0) this.fireHeld = false;
+      if (e.button === 2) this.aimingDown = false;
     });
 
     this.addEv(window, 'mousemove', (ev) => {
       const e = ev as MouseEvent;
-      this.mouseNDC.x = (e.clientX / window.innerWidth) * 2 - 1;
-      this.mouseNDC.y = -(e.clientY / window.innerHeight) * 2 + 1;
-      if (this.isDragging || e.buttons === 2 || e.buttons === 4) {
-        this.camYaw -= e.movementX * 0.0055;
-        this.camPitch = THREE.MathUtils.clamp(this.camPitch + e.movementY * 0.004, 0.04, 0.72);
-      }
+      this.camYawRel -= e.movementX * 0.0055;
+      this.aimPitch = THREE.MathUtils.clamp(this.aimPitch + e.movementY * 0.004, -0.1, 0.55);
     });
 
     this.addEv(canvas, 'contextmenu', (ev) => ev.preventDefault());
@@ -658,18 +679,72 @@ export class NavalScene implements ActiveScene {
     });
   }
 
+  private getAimYaw(): number {
+    return this.playerShip.root.rotation.y + this.camYawRel;
+  }
+
+  private getAimDirection(out: THREE.Vector3): THREE.Vector3 {
+    const yaw = this.getAimYaw();
+    return out.set(
+      -Math.sin(yaw) * Math.cos(this.aimPitch),
+      -Math.sin(this.aimPitch),
+      -Math.cos(yaw) * Math.cos(this.aimPitch)
+    );
+  }
+
   private getDesiredTacticalCamPos(): THREE.Vector3 {
     const target = this.playerShip.root.position;
     if (this.cameraMode === 'bridge') {
       const fwd = this.playerShip.getForward();
       return target.clone().add(new THREE.Vector3(0, 6.2, 0)).addScaledVector(fwd, -12);
     }
+    const yaw = this.getAimYaw();
     const offset = new THREE.Vector3(
-      Math.sin(this.camYaw) * Math.cos(this.camPitch) * this.camDist,
-      Math.sin(this.camPitch) * this.camDist + 4.5,
-      Math.cos(this.camYaw) * Math.cos(this.camPitch) * this.camDist
+      Math.sin(yaw) * Math.cos(CAM_ORBIT_ELEVATION) * this.camDist,
+      Math.sin(CAM_ORBIT_ELEVATION) * this.camDist + 4.5,
+      Math.cos(yaw) * Math.cos(CAM_ORBIT_ELEVATION) * this.camDist
     );
     return target.clone().add(offset);
+  }
+
+  private updateCamera(dt: number): void {
+    const desired = this.getDesiredTacticalCamPos();
+    this.camera.position.lerp(desired, Math.min(1, dt * 6));
+    // The camera looks along the aim direction instead of at the ship, so the
+    // reticle at the screen centre is what the guns point at.
+    this.getAimDirection(this.scratchDir);
+    this.scratchLook.copy(this.camera.position).addScaledVector(this.scratchDir, 300);
+    this.camera.lookAt(this.scratchLook);
+
+    const targetFov = this.aimingDown ? 34 : 50;
+    if (Math.abs(this.camera.fov - targetFov) > 0.05) {
+      this.camera.fov = THREE.MathUtils.lerp(this.camera.fov, targetFov, Math.min(1, dt * 10));
+      this.camera.updateProjectionMatrix();
+    }
+  }
+
+  private updateAim(): void {
+    this.aimRaycaster.setFromCamera(this.mouseNDC, this.camera);
+    if (this.aimRaycaster.ray.intersectPlane(this.seaPlane, this.aimHitPoint)) {
+      const offset = this.aimHitPoint.sub(this.playerShip.root.position);
+      if (offset.length() > MAX_AIM_RANGE) offset.setLength(MAX_AIM_RANGE);
+      this.aimWorldPoint.copy(this.playerShip.root.position).add(offset);
+    } else {
+      // Looking above the horizon: project the horizontal direction and pin the
+      // point at maximum range. Falling back to the enemy here would be auto-aim.
+      const d = this.aimRaycaster.ray.direction;
+      const horiz = Math.hypot(d.x, d.z);
+      if (horiz > 1e-4) {
+        this.aimWorldPoint.set(
+          this.playerShip.root.position.x + (d.x / horiz) * MAX_AIM_RANGE,
+          0,
+          this.playerShip.root.position.z + (d.z / horiz) * MAX_AIM_RANGE
+        );
+      }
+    }
+    this.aimRing.position.set(this.aimWorldPoint.x, 0.45, this.aimWorldPoint.z);
+    this.aimRing.visible = true;
+    this.playerShip.aimTurretAtWorldPoint(this.aimWorldPoint);
   }
 
   private checkShipRammingCollisions(): void {
@@ -730,6 +805,12 @@ export class NavalScene implements ActiveScene {
     const isCutscene = this.cinematics.isPlaying();
     const activeEnemy = this.getActiveEnemyTarget();
 
+    // La camara va primero: el rayo de punteria sale del centro de la pantalla.
+    if (!isCutscene) {
+      this.updateCamera(dt);
+    }
+
+    // Player steering & turret aiming
     if (!isCutscene && !this.ended) {
       this.battleDuration += dt;
       let steer = 0;
@@ -737,17 +818,11 @@ export class NavalScene implements ActiveScene {
       if (this.keys.has('KeyD')) steer += 1;
       this.playerShip.steerRudder(steer, dt);
 
-      this.aimRaycaster.setFromCamera(this.mouseNDC, this.camera);
-      if (this.aimRaycaster.ray.intersectPlane(this.seaPlane, this.aimHitPoint)) {
-        const offset = this.aimHitPoint.sub(this.playerShip.root.position);
-        if (offset.length() > 750) offset.setLength(750);
-        this.aimWorldPoint.copy(this.playerShip.root.position).add(offset);
-      } else {
-        this.aimWorldPoint.copy(activeEnemy.root.position);
+      this.updateAim();
+
+      if (this.fireHeld && this.playerShip.state.reloadMain >= 1) {
+        this.firePlayerMain();
       }
-      this.aimRing.position.set(this.aimWorldPoint.x, 0.45, this.aimWorldPoint.z);
-      this.aimRing.visible = true;
-      this.playerShip.aimTurretAtWorldPoint(this.aimWorldPoint);
 
       // Update AI for all non-player ships
       for (const s of this.ships) {
@@ -767,17 +842,6 @@ export class NavalScene implements ActiveScene {
     }
     this.ballistics.update(dt, elapsed, this.ships, this.playerShip, this.vfx, this.audio, this.camera.position);
     this.checkShipRammingCollisions();
-
-    if (!isCutscene) {
-      const desired = this.getDesiredTacticalCamPos();
-      this.camera.position.lerp(desired, Math.min(1, dt * 6));
-      if (this.cameraMode === 'bridge') {
-        const lookPt = this.playerShip.root.position.clone().addScaledVector(this.playerShip.getForward(), 80).add(new THREE.Vector3(0, 2, 0));
-        this.camera.lookAt(lookPt);
-      } else {
-        this.camera.lookAt(this.playerShip.root.position.clone().add(new THREE.Vector3(0, 3.2, 0)));
-      }
-    }
 
     this.vfx.update(dt, this.camera);
 
@@ -836,6 +900,13 @@ export class NavalScene implements ActiveScene {
     }
     this.listeners = [];
     this.wakes.dispose();
+    if (document.pointerLockElement) {
+      try {
+        document.exitPointerLock();
+      } catch {
+        // ignore
+      }
+    }
     this.vfx.dispose();
     this.ballistics.dispose();
     this.ocean.dispose();
