@@ -45,6 +45,8 @@ export class LandScene implements ActiveScene {
   private aiCannonTimer = 4.0;
   private flagHoistAnim = 0;
   private flagHoisting = false;
+  private eventFeed: string[] = [];
+  public minimapVisible = true;
 
   constructor(
     engine: Engine,
@@ -103,10 +105,24 @@ export class LandScene implements ActiveScene {
       onInteract: () => {
         this.handlePlayerInteract();
       },
-      onOrder: (_order: SquadOrder) => {
-        // Squad AI reads player.squadOrder directly
+      onOrder: (order: SquadOrder) => {
+        const labels: Record<SquadOrder, string> = {
+          follow: 'Orden a escuadra: ¡Seguir formación!',
+          advance: 'Orden a escuadra: ¡Avanzar sobre el objetivo!',
+          hold: 'Orden a escuadra: ¡Mantener posición y fuego!',
+          charge: 'Orden a escuadra: ¡CALAR BAYONETAS Y CARGAR!',
+        };
+        this.pushEvent(labels[order]);
+      },
+      onToggleMinimap: () => {
+        this.minimapVisible = !this.minimapVisible;
       },
     });
+    this.pushEvent(
+      playerFaction === 'chile'
+        ? '05:30 AM — Brigada chilena lista en la pampa oriental'
+        : '05:30 AM — Guarnición peruana alerta en los bastiones del Morro'
+    );
 
     this.playerTargetProxy = {
       id: 'player',
@@ -232,6 +248,11 @@ export class LandScene implements ActiveScene {
     this.audio.playCannonBoom('medium', muzzle.distanceTo(this.camera.position));
     const shooterFaction: Faction = fromPlayer ? this.playerFaction : 'peru';
     this.combat.spawnBullet(muzzle, dir, shooterFaction, fromPlayer, true);
+  }
+
+  private pushEvent(msg: string): void {
+    this.eventFeed.unshift(msg);
+    if (this.eventFeed.length > 4) this.eventFeed.length = 4;
   }
 
   private getAllTargets(): SoldierTarget[] {
@@ -489,9 +510,13 @@ export class LandScene implements ActiveScene {
     }
     const net = chileNear - peruNear;
     if (net !== 0) {
+      const prevOwner = fort.owner;
       fort.captureProgress = THREE.MathUtils.clamp(fort.captureProgress + net * 0.045 * dt, 0, 1);
       if (fort.captureProgress >= 0.99) fort.owner = 'chile';
       else if (fort.captureProgress <= 0.01) fort.owner = 'peru';
+      if (fort.owner !== prevOwner) {
+        this.pushEvent(`${fort.name} bajo control de ${fort.owner === 'chile' ? 'Chile' : 'Perú'}`);
+      }
     }
   }
 
@@ -539,6 +564,7 @@ export class LandScene implements ActiveScene {
           m.detonated = true;
           m.mesh.visible = false;
           this.combat.triggerPolvorin(m.position, targets, this.vfx, this.audio, this.camera.position);
+          this.pushEvent('¡Detonación de polvorín minado en la ladera!');
         }
       }
     }
@@ -645,6 +671,8 @@ export class LandScene implements ActiveScene {
         allyTickets: this.allyTickets,
         enemyTickets: this.enemyTickets,
         headingDeg: Math.round(headingDeg),
+        playerX: this.player.position.x,
+        playerZ: this.player.position.z,
         forts: this.terrain.forts.map((f) => {
           const dx = f.position.x - this.player.position.x;
           const dz = f.position.z - this.player.position.z;
@@ -656,10 +684,27 @@ export class LandScene implements ActiveScene {
             captureProgress: f.captureProgress,
             bearingDeg: Math.round(b),
             distanceMeters: Math.round(Math.hypot(dx, dz)),
+            x: f.position.x,
+            z: f.position.z,
           };
         }),
+        soldiers: this.aiSoldiers
+          .filter((s) => s.alive)
+          .map((s) => ({
+            x: s.position.x,
+            z: s.position.z,
+            faction: s.faction,
+            isPlayerSquad: s.isPlayerSquad,
+          })),
+        polvorines: this.terrain.polvorines.map((m) => ({
+          x: m.position.x,
+          z: m.position.z,
+          detonated: m.detonated,
+        })),
         interactPrompt,
         suppression: this.player.suppression,
+        eventFeed: [...this.eventFeed],
+        minimapVisible: this.minimapVisible,
       });
     }
   }

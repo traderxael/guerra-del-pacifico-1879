@@ -1,4 +1,5 @@
 import { LandHudState, NavalHudState, SquadOrder } from '../types/game';
+import { MinimapController } from './MinimapController';
 
 const TELEGRAPH_LABELS: Record<number, string> = {
   [-1]: 'ATRÁS',
@@ -23,6 +24,7 @@ export class HudController {
   private root = document.getElementById('hud-root')!;
   private dmgVig = document.getElementById('damage-vignette')!;
   private supVig = document.getElementById('suppression-vignette')!;
+  private minimap = new MinimapController();
   private lastRenderMs = 0;
   private mode: 'land' | 'naval' | null = null;
   private refs: Refs = {};
@@ -75,6 +77,14 @@ export class HudController {
     if (el && el.className !== value) el.className = value;
   }
 
+  private updateEventFeed(events: string[]): void {
+    for (let i = 0; i < 3; i++) {
+      const msg = events[i] ?? '';
+      this.setShown(`ev${i}`, msg !== '');
+      this.setText(`ev${i}`, msg);
+    }
+  }
+
   private build(mode: 'land' | 'naval', html: string): void {
     this.root.innerHTML = html;
     this.refs = {};
@@ -93,6 +103,17 @@ export class HudController {
         'land',
         `
         <div class="crosshair" data-ref="crosshair"></div>
+
+        <div class="minimap-wrap" data-ref="minimapWrap">
+          <canvas data-ref="minimapCanvas"></canvas>
+          <div class="minimap-label">CARTA DEL MORRO [M]</div>
+        </div>
+
+        <div class="event-feed">
+          <div class="event-item" data-ref="ev0"></div>
+          <div class="event-item" data-ref="ev1"></div>
+          <div class="event-item" data-ref="ev2"></div>
+        </div>
 
         <div class="hud-panel compass-bar">
           <div class="compass-heading" data-ref="heading"></div>
@@ -146,6 +167,11 @@ export class HudController {
     this.supVig.style.opacity = String(Math.min(0.85, s.suppression * 0.75));
 
     this.setShown('crosshair', (!s.isAiming && s.perspective === '1p') || s.perspective === '3p');
+    this.setShown('minimapWrap', s.minimapVisible);
+    if (s.minimapVisible && this.refs.minimapCanvas) {
+      this.minimap.drawLand(this.refs.minimapCanvas as HTMLCanvasElement, s);
+    }
+    this.updateEventFeed(s.eventFeed);
 
     this.setText(
       'heading',
@@ -192,6 +218,17 @@ export class HudController {
       this.build(
         'naval',
         `
+        <div class="minimap-wrap" data-ref="minimapWrap">
+          <canvas data-ref="minimapCanvas"></canvas>
+          <div class="minimap-label">CARTA NÁUTICA [M]</div>
+        </div>
+
+        <div class="event-feed">
+          <div class="event-item" data-ref="ev0"></div>
+          <div class="event-item" data-ref="ev1"></div>
+          <div class="event-item" data-ref="ev2"></div>
+        </div>
+
         <div class="naval-top-bar">
           <div class="hud-panel naval-ship-card">
             <div class="meter-label"><strong style="color:var(--brass-bright);" data-ref="pName"></strong><span data-ref="pHull"></span></div>
@@ -255,6 +292,12 @@ export class HudController {
     this.dmgVig.style.opacity = p.hull < 40 ? String((40 - p.hull) / 55) : '0';
     this.supVig.style.opacity = '0';
 
+    this.setShown('minimapWrap', s.minimapVisible);
+    if (s.minimapVisible && this.refs.minimapCanvas) {
+      this.minimap.drawNaval(this.refs.minimapCanvas as HTMLCanvasElement, s);
+    }
+    this.updateEventFeed(s.eventFeed);
+
     this.setText('pName', p.name);
     this.setText('pHull', `${Math.round(p.hull)}%`);
     this.setWidth('pHullFill', p.hull);
@@ -287,7 +330,14 @@ export class HudController {
     this.setText('pFireValue', `${Math.round(p.fire)}%`);
     this.setWidth('pFireFill', p.fire);
 
-    this.setText('mainLabel', p.faction === 'peru' ? 'TORRE COLES 300 LB [Clic Izq]' : 'ANDANADA LATERAL [Clic Izq]');
+    this.setText(
+      'mainLabel',
+      p.faction === 'peru'
+        ? 'TORRE COLES 300 LB [Clic Izq]'
+        : s.battle === 'angamos'
+        ? 'CASAMATA 250 LB [Clic Izq]'
+        : 'ANDANADA LATERAL [Clic Izq]'
+    );
     this.setText('mainValue', mainReady ? 'LISTA' : `${Math.round(p.reloadMain * 100)}%`);
     this.setWidth('mainFill', p.reloadMain * 100);
     this.setText('altValue', altReady ? 'LISTA' : `${Math.round(p.reloadAlt * 100)}%`);

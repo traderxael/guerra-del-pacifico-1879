@@ -432,6 +432,103 @@ def build_esmeralda():
     print(f"Exported Esmeralda -> {out_path}")
 
 
+def build_cochrane():
+    """Build Chilean central-battery armored frigate Almirante Cochrane (1874/1879)."""
+    pbr.clear_scene()
+    mat_hull = pbr.get_pbr_material("Cochrane_Iron_Hull", "ironclad_hull", 256)
+    mat_casemate = pbr.get_pbr_material("Cochrane_Casemate_Armor", "ironclad_turret", 256)
+    mat_deck = pbr.get_pbr_material("Cochrane_Deck", "wood_deck", 256)
+    mat_steel = pbr.get_pbr_material("Cochrane_Steel", "dark_steel", 256)
+    mat_brass = pbr.get_pbr_material("Cochrane_Brass", "brass_cannon", 256)
+    mat_sail = pbr.get_pbr_material("Cochrane_Sail", "canvas_sail", 256)
+    mat_flag = pbr.get_pbr_material("Cochrane_Flag_Chile", "flag_chile", 256)
+
+    root = bpy.data.objects.new("Cochrane_Root", None)
+    bpy.context.collection.objects.link(root)
+
+    # 1. Broad-beamed armored frigate hull (64m x 14m, ram prow 2.6m, freeboard 2.65m)
+    hull_bm = _create_hull_mesh(length=64.0, beam=14.0, draft=4.5, freeboard=2.65, ram_prow=2.6, tumblehome=0.92)
+    _new_mesh_obj("Cochrane_Hull", hull_bm, mat_hull, parent=root, smooth=True, uv_scale=0.14)
+
+    deck_bm = _create_hull_mesh(length=59.5, beam=12.6, draft=0.05, freeboard=0.22, ram_prow=0.0, tumblehome=1.0)
+    _new_mesh_obj("Cochrane_Deck", deck_bm, mat_deck, parent=root, location=(0, -0.5, 2.55), smooth=False, uv_scale=0.24)
+
+    # 2. Iconic Central Battery Armored Casemate (recessed fore/aft gun arcs!)
+    casemate_bm = _create_box(11.6, 18.5, 2.55)
+    _new_mesh_obj("Casemate_Armor", casemate_bm, mat_casemate, parent=root, location=(0.0, 1.5, 3.85), smooth=False, uv_scale=0.25)
+
+    # Upper hurricane deck over casemate + chart bridge
+    hdeck_bm = _create_box(11.2, 18.0, 0.25)
+    _new_mesh_obj("Casemate_UpperDeck", hdeck_bm, mat_deck, parent=root, location=(0.0, 1.5, 5.20), smooth=False, uv_scale=0.3)
+
+    bridge_bm = _create_box(8.8, 2.6, 1.35)
+    _new_mesh_obj("Cochrane_Bridge", bridge_bm, mat_casemate, parent=root, location=(0.0, 8.2, 5.95), smooth=False, uv_scale=0.4)
+
+    # 3. Six 9-inch 250-lb Armstrong guns in central casemate (3 port, 3 starboard)
+    port_group = bpy.data.objects.new("Port_Guns", None)
+    bpy.context.collection.objects.link(port_group)
+    port_group.parent = root
+    stbd_group = bpy.data.objects.new("Starboard_Guns", None)
+    bpy.context.collection.objects.link(stbd_group)
+    stbd_group.parent = root
+
+    for idx, (gy, yaw_off) in enumerate([(-4.0, 0.18), (1.5, 0.0), (7.0, -0.22)]):
+        gp = _create_cylinder(0.24, 0.16, 3.2, segs=14)
+        bmesh.ops.rotate(gp, verts=gp.verts[:], matrix=Euler((0, -math.pi * 0.5, yaw_off)).to_matrix())
+        _new_mesh_obj(f"Port_Gun_{idx}", gp, mat_steel, parent=port_group, location=(-5.6, gy, 3.95), smooth=True, uv_scale=0.6)
+
+        gs = _create_cylinder(0.24, 0.16, 3.2, segs=14)
+        bmesh.ops.rotate(gs, verts=gs.verts[:], matrix=Euler((0, math.pi * 0.5, -yaw_off)).to_matrix())
+        _new_mesh_obj(f"Stbd_Gun_{idx}", gs, mat_steel, parent=stbd_group, location=(5.6, gy, 3.95), smooth=True, uv_scale=0.6)
+
+    # 4. Twin tall iron funnels + Smokestack_Tip marker
+    for idx, sy in enumerate([-2.8, -6.5]):
+        sb = _create_cylinder(1.05, 0.96, 8.2, segs=20)
+        _new_mesh_obj(f"Smokestack_{idx}", sb, mat_hull, parent=root, location=(0.0, sy, 5.2), smooth=True, uv_scale=0.3)
+        col = _create_cylinder(1.12, 1.12, 0.40, segs=20)
+        _new_mesh_obj(f"Smokestack_Collar_{idx}", col, mat_brass, parent=root, location=(0.0, sy, 13.2), smooth=True, uv_scale=0.5)
+
+    tip = bpy.data.objects.new("Smokestack_Tip", None)
+    bpy.context.collection.objects.link(tip)
+    tip.parent = root
+    tip.location = (0.0, -2.8, 13.7)
+
+    # 5. Three barque masts with yards & furled sails
+    for m_name, my, mh in [("Mast_Fore", 19.0, 24.5), ("Mast_Main", 2.0, 26.5), ("Mast_Mizzen", -19.5, 20.5)]:
+        m_bm = _create_cylinder(0.34, 0.14, mh, segs=12)
+        _new_mesh_obj(m_name, m_bm, mat_deck, parent=root, location=(0.0, my, 2.6), smooth=True, uv_scale=0.3)
+        for z_frac, y_len in [(0.46, 12.2), (0.76, 8.8)]:
+            z_pos = 2.6 + mh * z_frac
+            y_bm = _create_cylinder(0.13, 0.09, y_len, segs=10, center_z=True)
+            bmesh.ops.rotate(y_bm, verts=y_bm.verts[:], matrix=Euler((0, math.pi * 0.5, 0)).to_matrix())
+            _new_mesh_obj(f"{m_name}_Yard_{int(z_frac*10)}", y_bm, mat_deck, parent=root, location=(0.0, my + 0.35, z_pos), smooth=True, uv_scale=0.4)
+            s_bm = _create_cylinder(0.28, 0.22, y_len * 0.86, segs=10, center_z=True)
+            bmesh.ops.rotate(s_bm, verts=s_bm.verts[:], matrix=Euler((0, math.pi * 0.5, 0)).to_matrix())
+            _new_mesh_obj(f"{m_name}_FurledSail_{int(z_frac*10)}", s_bm, mat_sail, parent=root, location=(0.0, my + 0.45, z_pos - 0.26), smooth=True, uv_scale=0.5)
+
+    # Ship's boats
+    for b_idx, bx in enumerate([-5.4, 5.4]):
+        boat_bm = _create_hull_mesh(6.8, 1.9, 0.5, 0.55)
+        _new_mesh_obj(f"Boat_{b_idx}", boat_bm, mat_deck, parent=root, location=(bx, -13.0, 4.1), smooth=True, uv_scale=0.5)
+
+    # Rudder & twin-screw look propeller
+    rudder_bm = _create_box(0.24, 2.1, 3.0)
+    _new_mesh_obj("Rudder", rudder_bm, mat_hull, parent=root, location=(0.0, -31.5, -1.8), smooth=False, uv_scale=0.5)
+    prop_bm = _create_cylinder(0.45, 0.30, 1.2, segs=12, center_z=True)
+    bmesh.ops.rotate(prop_bm, verts=prop_bm.verts[:], matrix=Euler((math.pi * 0.5, 0, 0)).to_matrix())
+    _new_mesh_obj("Propeller", prop_bm, mat_brass, parent=root, location=(0.0, -30.2, -2.2), smooth=True, uv_scale=0.5)
+
+    # Animated Chilean Flag
+    pole_bm = _create_cylinder(0.08, 0.05, 6.4, segs=8)
+    _new_mesh_obj("Flag_Mast", pole_bm, mat_deck, parent=root, location=(0.0, -30.8, 3.0), smooth=True, uv_scale=0.5)
+    _create_animated_flag("Flag_Chile", mat_flag, root, location=(0.0, -30.85, 8.2), width=3.8, height=2.3)
+
+    out_path = os.path.join(OUT_DIR, "cochrane.glb")
+    pbr.export_glb(out_path, export_animations=True, anim_mode="NLA_TRACKS")
+    print(f"Exported Almirante Cochrane -> {out_path}")
+
+
 if __name__ == "__main__":
     build_huascar()
     build_esmeralda()
+    build_cochrane()

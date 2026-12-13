@@ -705,6 +705,51 @@ body,
   color: var(--brass-bright);
 }
 
+.minimap-wrap {
+  position: absolute;
+  top: 14px;
+  left: 18px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 5px;
+}
+
+.minimap-label {
+  font-family: var(--font-mono);
+  font-size: 10px;
+  letter-spacing: 0.14em;
+  color: var(--brass);
+  background: rgba(12, 16, 22, 0.82);
+  padding: 2px 8px;
+  border: 1px solid var(--brass-dim);
+}
+
+.event-feed {
+  position: absolute;
+  top: 196px;
+  left: 18px;
+  width: 245px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.event-item {
+  font-size: 12px;
+  padding: 4px 8px;
+  background: rgba(12, 16, 22, 0.72);
+  border-left: 2px solid var(--brass);
+  color: var(--parchment);
+}
+
+.gallery-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+  gap: 12px;
+  margin-bottom: 18px;
+}
+
 .telegraph-box {
   position: absolute;
   bottom: 18px;

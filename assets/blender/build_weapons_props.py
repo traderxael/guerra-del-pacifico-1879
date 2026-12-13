@@ -79,6 +79,11 @@ def build_rifle(kind: str):
     b_cart.head = Vector((0, -0.02, 0.03))
     b_cart.tail = Vector((0, 0.04, 0.03))
     b_cart.parent = b_root
+
+    b_hand_r = arm_data.edit_bones.new("Hand_R")
+    b_hand_r.head = Vector((0.04, -0.10, -0.04))
+    b_hand_r.tail = Vector((0.02, -0.03, -0.02))
+    b_hand_r.parent = b_root
     bpy.ops.object.mode_set(mode="OBJECT")
 
     for pb in arm_obj.pose.bones:
@@ -170,22 +175,60 @@ def build_rifle(kind: str):
     bmesh.ops.translate(cart_bm, verts=cart_bm.verts[:], vec=Vector((0, 0.03, 0.028)))
     bind_to_bone(_new_obj("Brass_Cartridge", cart_bm, mat_brass, smooth=True), "Cartridge")
 
+    # 6. First-person sculpted uniform forearms, cuffs & hands (prefixed FP_ so 3P clones hide them cleanly)
+    mat_sleeve = pbr.get_pbr_material(f"{kind}_Sleeve", "chile_wool" if is_comblain else "peru_wool", 256)
+    mat_skin = pbr.get_pbr_material(f"{kind}_Skin", "skin_tone", 256)
+    mat_cuff = pbr.get_pbr_material(f"{kind}_Cuff", "crimson_accent" if not is_comblain else "brass_cannon", 256)
+
+    # Left support forearm + hand cradling forestock (Rifle_Body)
+    l_sleeve = _cyl(0.052, 0.042, 0.28, segs=12, axis="Y")
+    bmesh.ops.rotate(l_sleeve, verts=l_sleeve.verts[:], matrix=Euler((0.28, 0.0, -0.38)).to_matrix())
+    bmesh.ops.translate(l_sleeve, verts=l_sleeve.verts[:], vec=Vector((-0.095, 0.14, -0.075)))
+    bind_to_bone(_new_obj("FP_Forearm_L", l_sleeve, mat_sleeve, smooth=True), "Rifle_Body")
+
+    l_cuff = _cyl(0.044, 0.043, 0.025, segs=12, axis="Y")
+    bmesh.ops.rotate(l_cuff, verts=l_cuff.verts[:], matrix=Euler((0.28, 0.0, -0.38)).to_matrix())
+    bmesh.ops.translate(l_cuff, verts=l_cuff.verts[:], vec=Vector((-0.042, 0.26, -0.036)))
+    bind_to_bone(_new_obj("FP_Cuff_L", l_cuff, mat_cuff, smooth=True), "Rifle_Body")
+
+    l_hand = _box(0.044, 0.078, 0.046, Euler((0.08, 0.0, -0.18)))
+    bmesh.ops.translate(l_hand, verts=l_hand.verts[:], vec=Vector((-0.012, 0.30, -0.014)))
+    bind_to_bone(_new_obj("FP_Hand_L", l_hand, mat_skin, smooth=True), "Rifle_Body")
+
+    # Right firing/reloading forearm + hand gripping rifle wrist (Hand_R bone animates in Reload!)
+    r_sleeve = _cyl(0.054, 0.043, 0.26, segs=12, axis="Y")
+    bmesh.ops.rotate(r_sleeve, verts=r_sleeve.verts[:], matrix=Euler((0.22, 0.0, 0.34)).to_matrix())
+    bmesh.ops.translate(r_sleeve, verts=r_sleeve.verts[:], vec=Vector((0.088, -0.20, -0.078)))
+    bind_to_bone(_new_obj("FP_Forearm_R", r_sleeve, mat_sleeve, smooth=True), "Hand_R")
+
+    r_cuff = _cyl(0.045, 0.044, 0.025, segs=12, axis="Y")
+    bmesh.ops.rotate(r_cuff, verts=r_cuff.verts[:], matrix=Euler((0.22, 0.0, 0.34)).to_matrix())
+    bmesh.ops.translate(r_cuff, verts=r_cuff.verts[:], vec=Vector((0.042, -0.09, -0.046)))
+    bind_to_bone(_new_obj("FP_Cuff_R", r_cuff, mat_cuff, smooth=True), "Hand_R")
+
+    r_hand = _box(0.042, 0.075, 0.048, Euler((0.05, 0.0, 0.15)))
+    bmesh.ops.translate(r_hand, verts=r_hand.verts[:], vec=Vector((0.014, -0.045, -0.024)))
+    bind_to_bone(_new_obj("FP_Hand_R", r_hand, mat_skin, smooth=True), "Hand_R")
+
     # Animations (Idle, Fire, Reload, BayonetThrust)
     arm_obj.animation_data_create()
     actions = {}
 
-    def key_rifle(frame, body_loc=(0, 0, 0), body_rot=(0, 0, 0), mech_loc=(0, 0, 0), mech_rot=(0, 0, 0), cart_loc=(0, 0, -0.006)):
+    def key_rifle(frame, body_loc=(0, 0, 0), body_rot=(0, 0, 0), mech_loc=(0, 0, 0), mech_rot=(0, 0, 0), cart_loc=(0, 0, -0.006), hand_r_loc=(0, 0, 0), hand_r_rot=(0, 0, 0)):
         bpy.context.scene.frame_set(frame)
         pb_b = arm_obj.pose.bones["Rifle_Body"]
         pb_m = arm_obj.pose.bones["Breech_Mech"]
         pb_c = arm_obj.pose.bones["Cartridge"]
+        pb_hr = arm_obj.pose.bones["Hand_R"]
         pb_b.location = Vector(body_loc)
         pb_b.rotation_quaternion = Euler([math.radians(a) for a in body_rot], "XYZ").to_quaternion()
         pb_m.location = Vector(mech_loc)
         pb_m.rotation_quaternion = Euler([math.radians(a) for a in mech_rot], "XYZ").to_quaternion()
         pb_c.location = Vector(cart_loc)
         pb_c.rotation_quaternion = Euler((0, 0, 0), "XYZ").to_quaternion()
-        for pb in (pb_b, pb_m, pb_c):
+        pb_hr.location = Vector(hand_r_loc)
+        pb_hr.rotation_quaternion = Euler([math.radians(a) for a in hand_r_rot], "XYZ").to_quaternion()
+        for pb in (pb_b, pb_m, pb_c, pb_hr):
             pb.keyframe_insert("location", frame=frame)
             pb.keyframe_insert("rotation_quaternion", frame=frame)
 
@@ -206,20 +249,17 @@ def build_rifle(kind: str):
     key_rifle(16, (0, 0, 0), (0, 0, 0))
     actions["Fire"] = act_fire
 
-    # Reload
+    # Reload (right hand works lever/bolt and loads cartridge!)
     act_rel = bpy.data.actions.new("Reload")
     arm_obj.animation_data.action = act_rel
-    key_rifle(1, (0, 0, 0), (0, 0, 0), (0, 0, 0), (0, 0, 0), (0, 0, -0.006))
-    # Tilt weapon left and open breech/bolt
+    key_rifle(1, (0, 0, 0), (0, 0, 0), (0, 0, 0), (0, 0, 0), (0, 0, -0.006), (0, 0, 0), (0, 0, 0))
     mech_open_loc = (0, 0, -0.028) if is_comblain else (0, -0.065, 0)
     mech_open_rot = (-24, 0, 0) if is_comblain else (0, 65, 0)
-    key_rifle(14, (-0.03, -0.04, -0.04), (-14, 24, 18), mech_open_loc, mech_open_rot, (0, 0, -0.006))
-    # Bring cartridge up and slide into chamber
-    key_rifle(28, (-0.03, -0.04, -0.04), (-14, 24, 18), mech_open_loc, mech_open_rot, (0.04, -0.04, 0.04))
-    key_rifle(42, (-0.03, -0.04, -0.04), (-14, 24, 18), mech_open_loc, mech_open_rot, (0, 0.01, 0.0))
-    # Close breech/bolt and return to aim ready
-    key_rifle(54, (-0.02, -0.02, -0.02), (-6, 10, 8), (0, 0, 0), (0, 0, 0), (0, 0.01, -0.006))
-    key_rifle(66, (0, 0, 0), (0, 0, 0), (0, 0, 0), (0, 0, 0), (0, 0, -0.006))
+    key_rifle(14, (-0.03, -0.04, -0.04), (-14, 24, 18), mech_open_loc, mech_open_rot, (0, 0, -0.006), (0.02, 0.04, -0.03), (-18, 0, 10))
+    key_rifle(28, (-0.03, -0.04, -0.04), (-14, 24, 18), mech_open_loc, mech_open_rot, (0.04, -0.04, 0.04), (0.05, 0.02, 0.04), (8, 12, -16))
+    key_rifle(42, (-0.03, -0.04, -0.04), (-14, 24, 18), mech_open_loc, mech_open_rot, (0, 0.01, 0.0), (0.01, 0.06, 0.03), (5, 0, -8))
+    key_rifle(54, (-0.02, -0.02, -0.02), (-6, 10, 8), (0, 0, 0), (0, 0, 0), (0, 0.01, -0.006), (0, 0.02, 0), (0, 0, 0))
+    key_rifle(66, (0, 0, 0), (0, 0, 0), (0, 0, 0), (0, 0, 0), (0, 0, -0.006), (0, 0, 0), (0, 0, 0))
     actions["Reload"] = act_rel
 
     # BayonetThrust
@@ -406,6 +446,46 @@ def build_fort_props():
         fobj.location = (0.0, 0.0, 7.45)
         fobj.data.materials.append(mat_f)
         pbr.assign_planar_flag_uvs(fobj)
+
+    # 6. Gabion_Cluster (3 wicker & earthwork artillery gabions)
+    gab_root = bpy.data.objects.new("Gabion_Cluster", None)
+    bpy.context.collection.objects.link(gab_root)
+    for gi, gx in enumerate([-0.92, 0.0, 0.92]):
+        gy = 0.20 if gi == 1 else 0.0
+        g_cyl = _cyl(0.42, 0.42, 1.15, segs=12, axis="Z")
+        bmesh.ops.translate(g_cyl, verts=g_cyl.verts[:], vec=Vector((gx, gy, 0.575)))
+        _new_obj(f"Gabion_Body_{gi}", g_cyl, mat_wood, parent=gab_root, smooth=True, uv_scale=1.6)
+        g_top = _cyl(0.39, 0.39, 0.12, segs=12, axis="Z")
+        bmesh.ops.translate(g_top, verts=g_top.verts[:], vec=Vector((gx, gy, 1.12)))
+        _new_obj(f"Gabion_Fill_{gi}", g_top, mat_sand, parent=gab_root, smooth=True, uv_scale=1.4)
+
+    # 7. Cheval_De_Frise (3.2m anti-infantry spiked timber barrier)
+    cdf_root = bpy.data.objects.new("Cheval_De_Frise", None)
+    bpy.context.collection.objects.link(cdf_root)
+    beam = _cyl(0.11, 0.11, 3.2, segs=10, axis="X")
+    bmesh.ops.translate(beam, verts=beam.verts[:], vec=Vector((0.0, 0.0, 0.62)))
+    _new_obj("CDF_Beam", beam, mat_wood, parent=cdf_root, smooth=True, uv_scale=1.5)
+    for si in range(7):
+        sx = -1.35 + si * 0.45
+        for tilt in [-0.72, 0.72]:
+            sp = _cyl(0.045, 0.01, 1.65, segs=6, axis="Z")
+            bmesh.ops.rotate(sp, verts=sp.verts[:], matrix=Euler((tilt, 0.0, 0.0)).to_matrix())
+            bmesh.ops.translate(sp, verts=sp.verts[:], vec=Vector((sx, 0.0, 0.62)))
+            _new_obj(f"CDF_Spike_{si}_{'A' if tilt > 0 else 'B'}", sp, mat_wood, parent=cdf_root, smooth=False, uv_scale=1.5)
+
+    # 8. Trench_Revetment (4.4m timber-braced earthen parapet)
+    tr_root = bpy.data.objects.new("Trench_Revetment", None)
+    bpy.context.collection.objects.link(tr_root)
+    planks = _box(4.4, 0.16, 1.15)
+    bmesh.ops.translate(planks, verts=planks.verts[:], vec=Vector((0.0, 0.0, 0.575)))
+    _new_obj("Trench_Planks", planks, mat_wood, parent=tr_root, smooth=False, uv_scale=1.4)
+    berm = _box(4.4, 0.95, 0.95)
+    bmesh.ops.translate(berm, verts=berm.verts[:], vec=Vector((0.0, 0.55, 0.475)))
+    _new_obj("Trench_Berm", berm, mat_sand, parent=tr_root, smooth=True, uv_scale=1.2)
+    for pi in [-1.8, -0.6, 0.6, 1.8]:
+        post = _cyl(0.06, 0.06, 1.32, segs=8, axis="Z")
+        bmesh.ops.translate(post, verts=post.verts[:], vec=Vector((pi, -0.10, 0.66)))
+        _new_obj(f"Trench_Post_{pi:.1f}", post, mat_wood, parent=tr_root, smooth=True, uv_scale=1.5)
 
     out_path = os.path.join(OUT_DIR, "fort_props.glb")
     pbr.export_glb(out_path, export_animations=False)

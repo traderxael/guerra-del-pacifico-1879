@@ -23,7 +23,7 @@ export const DOSSIERS: Record<`${BattleId}_${Faction}`, HistoricalDossier> = {
       { key: 'A / D', action: 'Timón a Babor / Estribor' },
       { key: 'Ratón + Rueda', action: 'Apuntar cañones y zoom táctico' },
       { key: 'Clic Izquierdo', action: 'Disparar andanada / batería orientada' },
-      { key: 'R', action: 'Control de daños (achique e incendios)' },
+      { key: 'R / M', action: 'Control de daños / Alternar minimapa' },
       { key: 'E', action: 'Ordenar abordaje al contacto' },
       { key: 'C', action: 'Alternar vista táctica / cubierta' },
     ],
@@ -51,9 +51,65 @@ export const DOSSIERS: Record<`${BattleId}_${Faction}`, HistoricalDossier> = {
       { key: 'A / D', action: 'Timón a Babor / Estribor' },
       { key: 'Ratón + Rueda', action: 'Girar Torre Coles y apuntar alcance' },
       { key: 'Clic Izquierdo', action: 'Fuego de Torre Coles (300 lb)' },
-      { key: 'Clic Derecho', action: 'Disparar piezas secundarias' },
-      { key: 'R', action: 'Control de daños en cubierta' },
+      { key: 'Q', action: 'Disparar piezas secundarias' },
+      { key: 'R / M', action: 'Control de daños / Alternar minimapa' },
       { key: 'C', action: 'Alternar vista táctica / puente blindado' },
+    ],
+  },
+
+  angamos_chile: {
+    battle: 'angamos',
+    faction: 'chile',
+    title: 'Combate Naval de Angamos',
+    datePlace: '8 de octubre de 1879 — Punta Angamos, Antofagasta (09:20 AM)',
+    commander: 'Comandante Juan José Latorre Benavente',
+    unitOrShip: 'Fragata Blindada Almirante Cochrane (3.560 t · Casamata 9" · 6× Armstrong 250 lb)',
+    enemyCommander: 'Contralmirante Miguel Grau Seminario',
+    enemyUnit: 'Monitor Blindado Huáscar (Torre Coles 300 lb · Espolón)',
+    summary:
+      'Tras meses de correrías, la división chilena acorrala finalmente al monitor Huáscar frente a Punta Angamos. Al mando de la fragata blindada Almirante Cochrane —con el apoyo del Blanco Encalada cerrando por el flanco—, emplea tu potente batería central de casamata de 9 pulgadas para perforar la torre de mando y rendir al temido monitor.',
+    objectives: [
+      'Cerrar distancia con el Huáscar empleando la velocidad superior del Cochrane recién carenado.',
+      'Alinearte de costado para descargar andanadas perforantes de 250 lb [Clic Izq] sobre su torre Coles.',
+      'Coordinar el cerco junto al blindado Blanco Encalada hasta neutralizar al monitor peruano.',
+    ],
+    weaponSpecs: 'Casamata central blindada (9") · 6 cañones Armstrong de 250 lb (3 por banda) + Espolón',
+    controls: [
+      { key: 'W / S', action: 'Telégrafo de máquinas (Avante / Atrás)' },
+      { key: 'A / D', action: 'Timón a Babor / Estribor' },
+      { key: 'Ratón + Rueda', action: 'Apuntar batería de casamata y zoom' },
+      { key: 'Clic Izquierdo', action: 'Andanada perforante de 250 lb' },
+      { key: 'Q', action: 'Piezas de caza y persecución' },
+      { key: 'R / M', action: 'Control de daños / Alternar minimapa' },
+      { key: 'C', action: 'Alternar vista táctica / puente blindado' },
+    ],
+  },
+
+  angamos_peru: {
+    battle: 'angamos',
+    faction: 'peru',
+    title: 'Combate Naval de Angamos',
+    datePlace: '8 de octubre de 1879 — Punta Angamos, Antofagasta (09:20 AM)',
+    commander: 'Contralmirante Miguel Grau Seminario',
+    unitOrShip: 'Monitor Blindado Huáscar (1.745 t · Torre Coles 300 lb · Espolón)',
+    enemyCommander: 'Comandante Juan José Latorre / Galvarino Riveros',
+    enemyUnit: 'Blindados Almirante Cochrane y Blanco Encalada (Casamata 9" · 250 lb)',
+    summary:
+      'Sorprendido al alba frente a Punta Angamos entre dos divisiones navales chilenas, el Huáscar enfrenta en solitario a dos formidables fragatas blindadas gemelas. Maniobra con maestría para no quedar entre dos fuegos, concentra la torre Coles de 300 libras sobre el Cochrane y lucha hasta el límite para abrirte paso hacia el norte.',
+    objectives: [
+      'Evitar el fuego cruzado de ambos blindados chilenos maniobrando a toda máquina.',
+      'Concentrar los proyectiles Palliser de 300 lb de la Torre Coles sobre el Almirante Cochrane.',
+      'Sostener la torre de mando e intentar el espolonazo o la ruptura del cerco naval.',
+    ],
+    weaponSpecs: 'Torre Coles (2× Armstrong 300 lb) + piezas laterales + Espolón de proa',
+    controls: [
+      { key: 'W / S', action: 'Telégrafo de máquinas (Avante / Atrás)' },
+      { key: 'A / D', action: 'Timón a Babor / Estribor' },
+      { key: 'Ratón + Rueda', action: 'Girar Torre Coles y ajustar alcance' },
+      { key: 'Clic Izquierdo', action: 'Fuego de Torre Coles (300 lb)' },
+      { key: 'Q', action: 'Disparar piezas secundarias' },
+      { key: 'R / M', action: 'Control de daños / Alternar minimapa' },
+      { key: 'C', action: 'Alternar vista táctica / puente' },
     ],
   },
 
@@ -67,7 +123,7 @@ export const DOSSIERS: Record<`${BattleId}_${Faction}`, HistoricalDossier> = {
     enemyCommander: 'Coronel Francisco Bolognesi Cervantes',
     enemyUnit: 'Guarnición de Arica (Batallones Artesanos de Tacna, Granaderos y Baterías del Morro)',
     summary:
-      'Antes del alba, cubiertos por la densa camanchaca costera, los regimientos chilenos avanzan sobre las defensas fortificadas y minadas de Arica. Combate con tu fusil monotiro Comblain, dirige a tu escuadra por entre parapetos de sacos de arena, evita los polvorines minados y corona la cima del Morro a la bayoneta.',
+      'Antes del alba, cubiertos por la densa camanchaca costera, los regimientos chilenos avanzan sobre las defensas fortificadas y minadas de Arica. Combate con tu fusil monotiro Comblain, dirige a tu escuadra por entre parapetos de sacos de arena y gaviones, evita los polvorines minados y corona la cima del Morro a la bayoneta.',
     objectives: [
       'Asaltar y capturar las fortificaciones exteriores: Fuerte Ciudadela y Fuerte del Este.',
       'Evitar los polvorines minados enterrados en las rutas de aproximación.',
@@ -78,7 +134,7 @@ export const DOSSIERS: Record<`${BattleId}_${Faction}`, HistoricalDossier> = {
       { key: 'W A S D', action: 'Desplazarse / Sprint [Shift] / Agacharse [C]' },
       { key: 'Clic Izq / Der', action: 'Disparar / Apuntar con alza metálica' },
       { key: 'R / F / H', action: 'Recargar (1 tiro) / Bayoneta / Vendaje' },
-      { key: 'V', action: 'Alternar 1.ª Persona ↔ 3.ª Persona' },
+      { key: 'V / M', action: '1.ª ↔ 3.ª Persona / Alternar minimapa' },
       { key: '1 2 3 4', action: 'Órdenes a escuadra (Seguir, Asaltar, Cubrir, Carga)' },
       { key: 'E', action: 'Usar cañón Parrott capturado' },
     ],
@@ -105,7 +161,7 @@ export const DOSSIERS: Record<`${BattleId}_${Faction}`, HistoricalDossier> = {
       { key: 'W A S D', action: 'Desplazarse / Sprint [Shift] / Agacharse [C]' },
       { key: 'Clic Izq / Der', action: 'Disparar / Apuntar con alza metálica' },
       { key: 'R / F / H', action: 'Recargar (1 tiro) / Bayoneta / Vendaje' },
-      { key: 'V', action: 'Alternar 1.ª Persona ↔ 3.ª Persona' },
+      { key: 'V / M', action: '1.ª ↔ 3.ª Persona / Alternar minimapa' },
       { key: '1 2 3 4', action: 'Órdenes a guarnición (Seguir, Contraatacar, Mantener, Carga)' },
       { key: 'E', action: 'Disparar cañón Parrott o detonar polvorín' },
     ],
@@ -120,6 +176,14 @@ export const HISTORICAL_OUTCOMES: Record<`${BattleId}_${Faction}`, { win: string
   iquique_peru: {
     win: 'El espolón del monitor blindado Huáscar parte las cuadernas de la Esmeralda tras un combate de cuatro horas. Miguel Grau ordena rescatar de las aguas a los náufragos chilenos, ganándose el respeto como "El Caballero de los Mares".',
     lose: 'Los impactos certeros de la batería chilena y un audaz abordaje sobre la cubierta acorazada paralizan las máquinas del Huáscar, permitiendo a la corbeta chilena sostener el bloqueo de Iquique.',
+  },
+  angamos_chile: {
+    win: 'Los proyectiles perforantes de 250 libras del Almirante Cochrane destruyen la torre de mando y el aparato de gobierno del Huáscar, capturando al legendario monitor y asegurando el dominio absoluto del Pacífico para Chile.',
+    lose: 'Pese al cerco combinado, los disparos certeros de 300 libras de Miguel Grau inutilizan la casamata y máquinas de los blindados chilenos, permitiendo al Huáscar escapar hacia el norte.',
+  },
+  angamos_peru: {
+    win: 'Maniobrando con brillantez entre ambos blindados, el monitor Huáscar inutiliza al Cochrane y rompe la pinza naval frente a Punta Angamos, prolongando la campaña marítima peruana.',
+    lose: 'Rodeado por el Cochrane y el Blanco Encalada, Miguel Grau muere en su torre de mando tras una resistencia épica. El Huáscar es capturado tras intentar sus últimos oficiales abrir las válvulas de fondo.',
   },
   arica_chile: {
     win: 'En apenas 55 minutos de combate feroz entre la camanchaca y las explosiones de polvorines, los regimientos 3.° y 4.° de Línea toman Ciudadela, Fuerte del Este y coronan el Morro de Arica, izando el pabellón chileno sobre el Pacífico.',

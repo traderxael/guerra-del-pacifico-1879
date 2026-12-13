@@ -9,7 +9,14 @@ import { BattleStats, Faction, NavalHudState, QualityPreset } from '../types/gam
 import { NavalAI } from './NavalAI';
 import { NavalBallistics } from './NavalBallistics';
 import { OceanSurface } from './OceanShader';
-import { ESMERALDA_CFG, HUASCAR_CFG, ShipController } from './ShipController';
+import {
+  BLANCO_CFG,
+  COCHRANE_CFG,
+  ESMERALDA_CFG,
+  HUASCAR_CFG,
+  ShipController,
+} from './ShipController';
+import { ShipWakeSystem } from './ShipWake';
 
 export interface NavalSceneCallbacks {
   onHudUpdate: (hud: NavalHudState) => void;
@@ -20,13 +27,16 @@ export class NavalScene implements ActiveScene {
   public readonly scene = new THREE.Scene();
   public readonly camera: THREE.PerspectiveCamera;
 
+  private readonly battle: 'iquique' | 'angamos';
   private ocean: OceanSurface;
+  private wakes: ShipWakeSystem;
   private vfx: VfxSystem;
   private ballistics: NavalBallistics;
   private ai = new NavalAI();
 
+  public readonly ships: ShipController[] = [];
   public readonly huascar: ShipController;
-  public readonly esmeralda: ShipController;
+  public readonly primaryEnemyTarget: ShipController;
   public readonly playerShip: ShipController;
   public readonly enemyShip: ShipController;
 
@@ -38,7 +48,7 @@ export class NavalScene implements ActiveScene {
   private keys = new Set<string>();
   private camYaw = 0.55;
   private camPitch = 0.24;
-  private camDist = 92;
+  private camDist = 94;
   private cameraMode: 'tactical' | 'bridge' = 'tactical';
   private isDragging = false;
   private mouseNDC = new THREE.Vector2(0, 0);
@@ -55,6 +65,8 @@ export class NavalScene implements ActiveScene {
   private boardingCooldown = 0;
   private statusBanner = '';
   private statusBannerTimer = 0;
+  private eventFeed: string[] = [];
+  public minimapVisible = true;
 
   private disposables: { dispose(): void }[] = [];
   private listeners: [EventTarget, string, EventListenerOrEventListenerObject][] = [];
@@ -64,54 +76,68 @@ export class NavalScene implements ActiveScene {
     assets: AssetManager,
     audio: AudioEngine,
     cinematics: CinematicDirector,
+    battle: 'iquique' | 'angamos',
     playerFaction: Faction,
     callbacks: NavalSceneCallbacks
   ) {
+    this.battle = battle;
     this.playerFaction = playerFaction;
     this.audio = audio;
     this.cinematics = cinematics;
     this.callbacks = callbacks;
 
     this.camera = new THREE.PerspectiveCamera(50, window.innerWidth / Math.max(1, window.innerHeight), 0.5, 4000);
-    this.scene.background = new THREE.Color('#9cb4c9');
-    this.scene.fog = new THREE.FogExp2('#9cb4c9', 0.00075);
+    const skyHex = battle === 'iquique' ? '#9cb4c9' : '#94aec4';
+    this.scene.background = new THREE.Color(skyHex);
+    this.scene.fog = new THREE.FogExp2(skyHex, 0.00072);
     this.scene.environment = engine.getEnvMap('iquique_morning');
 
-    // Lighting: 08:30 AM clear Tarapacá coastal morning
-    const hemi = new THREE.HemisphereLight(0xd7ecff, 0x264459, 0.85);
+    const hemi = new THREE.HemisphereLight(0xd7ecff, 0x264459, 0.88);
     this.scene.add(hemi);
 
-    this.sunLight = new THREE.DirectionalLight(0xfff1d6, 2.8);
+    this.sunLight = new THREE.DirectionalLight(0xfff1d6, 2.85);
     this.sunLight.position.set(220, 145, -180);
     this.sunLight.castShadow = true;
     this.sunLight.shadow.mapSize.set(2048, 2048);
     this.sunLight.shadow.camera.near = 20;
     this.sunLight.shadow.camera.far = 900;
-    const d = 240;
+    const d = 280;
     this.sunLight.shadow.camera.left = -d;
     this.sunLight.shadow.camera.right = d;
     this.sunLight.shadow.camera.top = d;
     this.sunLight.shadow.camera.bottom = -d;
     this.scene.add(this.sunLight);
 
-    this.ocean = new OceanSurface(2600, 160, new THREE.Color('#9cb4c9'), 0.00075);
+    this.ocean = new OceanSurface(2600, 160, new THREE.Color(skyHex), 0.00072);
     this.scene.add(this.ocean.mesh);
+    this.wakes = new ShipWakeSystem(this.scene);
 
-    this.buildIquiqueCoastline();
+    this.buildCoastline(battle);
 
-    // Ships placed ~340 m apart in historical engagement posture
-    this.huascar = new ShipController(HUASCAR_CFG, assets, new THREE.Vector3(-165, 0, -135), -Math.PI * 0.72);
-    this.esmeralda = new ShipController(ESMERALDA_CFG, assets, new THREE.Vector3(145, 0, 115), Math.PI * 0.28);
-    this.scene.add(this.huascar.root);
-    this.scene.add(this.esmeralda.root);
+    if (battle === 'iquique') {
+      this.huascar = new ShipController(HUASCAR_CFG, assets, new THREE.Vector3(-165, 0, -135), -Math.PI * 0.72);
+      const esmeralda = new ShipController(ESMERALDA_CFG, assets, new THREE.Vector3(145, 0, 115), Math.PI * 0.28);
+      this.ships.push(this.huascar, esmeralda);
+      this.scene.add(this.huascar.root, esmeralda.root);
+      this.playerShip = playerFaction === 'peru' ? this.huascar : esmeralda;
+      this.enemyShip = playerFaction === 'peru' ? esmeralda : this.huascar;
+      this.primaryEnemyTarget = esmeralda;
+      this.pushEvent('Rada de Iquique — Todos los puestos a zafarrancho de combate');
+    } else {
+      // Angamos (8 oct 1879): Huáscar running north, Cochrane closing from SE, Blanco Encalada from SW
+      this.huascar = new ShipController(HUASCAR_CFG, assets, new THREE.Vector3(0, 0, 95), 0.08);
+      const cochrane = new ShipController(COCHRANE_CFG, assets, new THREE.Vector3(195, 0, -70), 0.85);
+      const blanco = new ShipController(BLANCO_CFG, assets, new THREE.Vector3(-210, 0, -45), -0.82);
+      this.ships.push(this.huascar, cochrane, blanco);
+      this.scene.add(this.huascar.root, cochrane.root, blanco.root);
+      this.playerShip = playerFaction === 'peru' ? this.huascar : cochrane;
+      this.enemyShip = playerFaction === 'peru' ? cochrane : this.huascar;
+      this.primaryEnemyTarget = cochrane;
+      this.pushEvent('Punta Angamos — ¡División blindada chilena cierra el horizonte!');
+    }
 
-    this.playerShip = playerFaction === 'peru' ? this.huascar : this.esmeralda;
-    this.enemyShip = playerFaction === 'peru' ? this.esmeralda : this.huascar;
-
-    // Orient camera behind/beside player ship
     this.camYaw = this.playerShip.root.rotation.y + 0.55;
 
-    // Sea-surface brass aiming reticle ring
     const ringGeo = new THREE.RingGeometry(4.2, 5.2, 32);
     ringGeo.rotateX(-Math.PI * 0.5);
     const ringMat = new THREE.MeshBasicMaterial({ color: 0xe3be6b, transparent: true, opacity: 0.65, side: THREE.DoubleSide });
@@ -127,31 +153,34 @@ export class NavalScene implements ActiveScene {
     this.audio.startAmbience('ocean');
   }
 
-  private buildIquiqueCoastline(): void {
-    // Distant arid coastal range of Iquique / Tarapacá to the East (+X)
+  private pushEvent(msg: string): void {
+    this.eventFeed.unshift(msg);
+    if (this.eventFeed.length > 4) this.eventFeed.length = 4;
+  }
+
+  private buildCoastline(battle: 'iquique' | 'angamos'): void {
     const geo = new THREE.PlaneGeometry(2400, 750, 96, 36);
     geo.rotateX(-Math.PI * 0.5);
     const pos = geo.attributes.position as THREE.BufferAttribute;
     for (let i = 0; i < pos.count; i++) {
       const x = pos.getX(i);
       const z = pos.getZ(i);
-      // Ridge rises as z goes toward shore (-Z -> East/South coast)
       const distShore = Math.max(0, (z + 250) / 750);
       const ridge =
-        Math.sin(x * 0.008) * 28 +
-        Math.cos(x * 0.021 + z * 0.01) * 16 +
+        Math.sin(x * 0.008) * (battle === 'angamos' ? 38 : 28) +
+        Math.cos(x * 0.021 + z * 0.01) * 18 +
         Math.sin(x * 0.045) * 7;
-      const h = distShore > 0.08 ? Math.pow(distShore, 1.35) * 210 + ridge * distShore - 6 : -8;
+      const h = distShore > 0.08 ? Math.pow(distShore, 1.35) * (battle === 'angamos' ? 245 : 210) + ridge * distShore - 6 : -8;
       pos.setY(i, h);
     }
     geo.computeVertexNormals();
     const mat = new THREE.MeshStandardMaterial({
-      color: 0x9b7c5a,
+      color: battle === 'angamos' ? 0x8b6c4e : 0x9b7c5a,
       roughness: 0.94,
       metalness: 0.0,
     });
     const coast = new THREE.Mesh(geo, mat);
-    coast.position.set(0, 0, -920);
+    coast.position.set(0, 0, -960);
     coast.receiveShadow = true;
     this.scene.add(coast);
     this.disposables.push(geo, mat);
@@ -173,13 +202,21 @@ export class NavalScene implements ActiveScene {
       if (e.code === 'KeyC') {
         this.cameraMode = this.cameraMode === 'tactical' ? 'bridge' : 'tactical';
       }
+      if (e.code === 'KeyM') {
+        this.minimapVisible = !this.minimapVisible;
+      }
       if (e.code === 'KeyR') {
         if (this.playerShip.triggerDamageControl()) {
           this.setBanner('Control de daños: bombas de achique y brigadas contraincendios activadas');
+          this.pushEvent('Control de daños en progreso');
         }
       }
       if (e.code === 'KeyE') {
         this.tryBoardingAction();
+      }
+      if (e.code === 'KeyQ') {
+        const salvo = this.playerShip.fireSecondaryGuns(this.aimWorldPoint, this.vfx, this.audio);
+        if (salvo.length > 0) this.ballistics.spawnSalvo(salvo, true);
       }
     });
 
@@ -193,7 +230,6 @@ export class NavalScene implements ActiveScene {
       if (this.cinematics.isPlaying() || this.ended) return;
       if (e.button === 2) {
         this.isDragging = true;
-        // Also fire secondary if quick click? Right drag rotates camera; secondary fires on KeyQ or Right click without drag
       }
       if (e.button === 0) {
         this.firePlayerMain();
@@ -221,13 +257,6 @@ export class NavalScene implements ActiveScene {
       const e = ev as WheelEvent;
       this.camDist = THREE.MathUtils.clamp(this.camDist + e.deltaY * 0.06, 36, 210);
     });
-
-    this.addEv(window, 'keydown', (ev) => {
-      if ((ev as KeyboardEvent).code === 'KeyQ' && !this.cinematics.isPlaying() && !this.ended) {
-        const salvo = this.playerShip.fireSecondaryGuns(this.aimWorldPoint, this.vfx, this.audio);
-        if (salvo.length > 0) this.ballistics.spawnSalvo(salvo, true);
-      }
-    });
   }
 
   private setBanner(text: string): void {
@@ -244,27 +273,40 @@ export class NavalScene implements ActiveScene {
 
   private tryBoardingAction(): void {
     if (this.boardingCooldown > 0) return;
-    const dist = this.playerShip.root.position.distanceTo(this.enemyShip.root.position);
-    if (dist > 44 || this.playerShip.sunk || this.enemyShip.sunk) return;
+    const target = this.getActiveEnemyTarget();
+    const dist = this.playerShip.root.position.distanceTo(target.root.position);
+    if (dist > 44 || this.playerShip.sunk || target.sunk) return;
 
     this.boardingCooldown = 6;
     this.audio.playBugleCall('charge');
-    this.vfx.spawnShipImpact(this.enemyShip.root.position.clone().add(new THREE.Vector3(0, 2.5, 0)), false);
-    this.enemyShip.state.crew = Math.max(0, this.enemyShip.state.crew - 28);
-    this.enemyShip.state.hull = Math.max(0, this.enemyShip.state.hull - 14);
+    this.vfx.spawnShipImpact(target.root.position.clone().add(new THREE.Vector3(0, 2.5, 0)), false);
+    target.state.crew = Math.max(0, target.state.crew - 28);
+    target.state.hull = Math.max(0, target.state.hull - 14);
     this.playerShip.state.crew = Math.max(0, this.playerShip.state.crew - 12);
 
     this.setBanner(
       this.playerFaction === 'chile'
-        ? '¡AL ABORDAJE, MUCHACHOS! — Combate cuerpo a cuerpo sobre el monitor'
+        ? '¡AL ABORDAJE, MUCHACHOS! — Combate cuerpo a cuerpo sobre la cubierta'
         : '¡Rechazar el abordaje chileno en cubierta!'
     );
-    this.playRamCinematic();
+    this.pushEvent('¡Acción de abordaje en curso!');
+    this.playRamCinematic(target);
+  }
+
+  private getActiveEnemyTarget(): ShipController {
+    if (!this.enemyShip.sunk) return this.enemyShip;
+    const alt = this.ships.find((s) => s.cfg.faction !== this.playerFaction && !s.sunk);
+    return alt ?? this.enemyShip;
   }
 
   public startIntroCinematic(onGameplayStart: () => void): void {
+    if (this.battle === 'angamos') {
+      this.startAngamosIntroCinematic(onGameplayStart);
+      return;
+    }
+
     const hPos = this.huascar.root.position;
-    const ePos = this.esmeralda.root.position;
+    const ePos = this.primaryEnemyTarget.root.position;
     const mid = hPos.clone().lerp(ePos, 0.5);
 
     const seq: CinematicSequence = {
@@ -361,14 +403,13 @@ export class NavalScene implements ActiveScene {
         {
           atSec: 1.8,
           action: () => {
-            this.huascar.aimTurretAtWorldPoint(this.esmeralda.root.position);
+            this.huascar.aimTurretAtWorldPoint(this.primaryEnemyTarget.root.position);
             this.audio.playBugleCall('assemble');
           },
         },
         {
           atSec: 6.2,
           action: () => {
-            // Opening warning shot into the sea
             const splashPos = mid.clone().add(new THREE.Vector3(18, 0, -14));
             this.vfx.spawnWaterSplash(splashPos, true);
             this.audio.playCannonBoom('heavy300', 80);
@@ -386,22 +427,140 @@ export class NavalScene implements ActiveScene {
     this.cinematics.play(seq);
   }
 
-  private playRamCinematic(): void {
+  private startAngamosIntroCinematic(onGameplayStart: () => void): void {
+    const hPos = this.huascar.root.position;
+    const cPos = this.ships[1].root.position;
+    const bPos = this.ships[2].root.position;
+    const mid = hPos.clone().lerp(cPos, 0.5);
+
+    this.cinematics.play({
+      id: 'angamos_intro',
+      dateLabel: '8 DE OCTUBRE DE 1879 — 09:20 HRS',
+      locationLabel: 'PUNTA ANGAMOS · ANTOFAGASTA',
+      subtitles:
+        this.playerFaction === 'chile'
+          ? [
+              {
+                startSec: 0.5,
+                endSec: 4.5,
+                speaker: 'CTE. JUAN JOSÉ LATORRE — COCHRANE',
+                text: '«Ahí está el Huáscar por el oeste. ¡Toda máquina para cerrarle el paso junto al Blanco Encalada!»',
+              },
+              {
+                startSec: 4.9,
+                endSec: 9.0,
+                speaker: 'BATERÍA DE CASAMATA (9 PULGADAS)',
+                text: 'Proyectiles Palliser perforantes listos en las seis piezas Armstrong de 250 libras.',
+              },
+              {
+                startSec: 9.4,
+                endSec: 12.6,
+                speaker: 'CTE. JUAN JOSÉ LATORRE',
+                text: '«¡Apunten a su torre de mando y batería giratoria! ¡Fuego!»',
+              },
+            ]
+          : [
+              {
+                startSec: 0.5,
+                endSec: 4.5,
+                speaker: 'CONTRALMIRANTE MIGUEL GRAU — HUÁSCAR',
+                text: '«Dos blindados chilenos nos cierran el paso por Punta Angamos. No queda más camino que el combate.»',
+              },
+              {
+                startSec: 4.9,
+                endSec: 9.0,
+                speaker: 'TORRE COLES',
+                text: '¡El Cochrane cierra a toda máquina por estribor! ¡El Blanco Encalada acorta distancia a popa!',
+              },
+              {
+                startSec: 9.4,
+                endSec: 12.6,
+                speaker: 'CONTRALMIRANTE MIGUEL GRAU',
+                text: '«¡Mantengan honor al pabellón! ¡Abran fuego con los cañones de 300 libras!»',
+              },
+            ],
+      shots: [
+        {
+          durationSec: 4.4,
+          posCurve: new THREE.CatmullRomCurve3([
+            hPos.clone().add(new THREE.Vector3(-48, 12, 32)),
+            hPos.clone().add(new THREE.Vector3(34, 15, -24)),
+          ]),
+          lookCurve: new THREE.CatmullRomCurve3([
+            hPos.clone().add(new THREE.Vector3(0, 4, 0)),
+            hPos.clone().add(new THREE.Vector3(0, 3, -10)),
+          ]),
+          fovStart: 46,
+          fovEnd: 42,
+        },
+        {
+          durationSec: 4.4,
+          posCurve: new THREE.CatmullRomCurve3([
+            cPos.clone().add(new THREE.Vector3(46, 15, -36)),
+            bPos.clone().lerp(cPos, 0.35).add(new THREE.Vector3(0, 26, -65)),
+          ]),
+          lookCurve: new THREE.CatmullRomCurve3([
+            cPos.clone().add(new THREE.Vector3(0, 4, 0)),
+            mid.clone().add(new THREE.Vector3(0, 4, 0)),
+          ]),
+          fovStart: 44,
+          fovEnd: 48,
+        },
+        {
+          durationSec: 4.0,
+          posCurve: new THREE.CatmullRomCurve3([
+            this.playerShip.root.position.clone().add(new THREE.Vector3(55, 28, 48)),
+            this.getDesiredTacticalCamPos(),
+          ]),
+          lookCurve: new THREE.CatmullRomCurve3([
+            this.enemyShip.root.position.clone().add(new THREE.Vector3(0, 3, 0)),
+            this.playerShip.root.position.clone().add(new THREE.Vector3(0, 3, 0)),
+          ]),
+          fovStart: 48,
+          fovEnd: 50,
+        },
+      ],
+      events: [
+        {
+          atSec: 1.6,
+          action: () => {
+            this.huascar.aimTurretAtWorldPoint(cPos);
+            this.audio.playBugleCall('assemble');
+          },
+        },
+        {
+          atSec: 6.4,
+          action: () => {
+            this.vfx.spawnWaterSplash(mid.clone().add(new THREE.Vector3(14, 0, 12)), true);
+            this.audio.playCannonBoom('heavy300', 70);
+          },
+        },
+      ],
+      onComplete: () => {
+        this.battleDuration = 0;
+        this.camera.fov = 50;
+        this.camera.updateProjectionMatrix();
+        onGameplayStart();
+      },
+    });
+  }
+
+  private playRamCinematic(target: ShipController): void {
     if (this.ramCinematicCooldown > 0 || this.cinematics.isPlaying()) return;
     this.ramCinematicCooldown = 18;
-    const mid = this.huascar.root.position.clone().lerp(this.esmeralda.root.position, 0.5);
+    const mid = this.huascar.root.position.clone().lerp(target.root.position, 0.5);
     const side = new THREE.Vector3(38, 12, 32);
 
     this.cinematics.play({
-      id: 'iquique_ram',
-      dateLabel: '¡IMPACTO EN LA RADA!',
+      id: `${this.battle}_ram`,
+      dateLabel: '¡IMPACTO NAVAL!',
       locationLabel: 'ESPOLONAZO Y ABORDAJE',
       subtitles: [
         {
           startSec: 0.1,
           endSec: 3.1,
           speaker: 'COMBATE CERRADO',
-          text: '¡Crujen las cuadernas bajo el espolón de proa entre descargas a quemarropa!',
+          text: '¡Crujen las planchas y cuadernas entre descargas a quemarropa!',
         },
       ],
       shots: [
@@ -425,7 +584,9 @@ export class NavalScene implements ActiveScene {
   }
 
   private playEndingCinematic(victory: boolean): void {
-    const winner = victory ? this.playerShip : this.enemyShip;
+    const winner = victory
+      ? this.playerShip
+      : this.ships.find((s) => s.cfg.faction !== this.playerFaction && !s.sunk) ?? this.enemyShip;
     const loser = victory ? this.enemyShip : this.playerShip;
     const wPos = winner.root.position.clone();
     const lPos = loser.root.position.clone();
@@ -433,17 +594,24 @@ export class NavalScene implements ActiveScene {
     this.audio.playBugleCall(victory ? 'victory' : 'retreat');
 
     this.cinematics.play({
-      id: 'iquique_ending',
-      dateLabel: victory ? 'VICTORIA EN IQUIQUE' : 'HONOR EN EL PACÍFICO',
-      locationLabel: '21 DE MAYO DE 1879',
+      id: `${this.battle}_ending`,
+      dateLabel:
+        this.battle === 'iquique'
+          ? victory
+            ? 'VICTORIA EN IQUIQUE'
+            : 'HONOR EN EL PACÍFICO'
+          : victory
+          ? 'VICTORIA EN PUNTA ANGAMOS'
+          : 'RESISTENCIA EN ANGAMOS',
+      locationLabel: this.battle === 'iquique' ? '21 DE MAYO DE 1879' : '8 DE OCTUBRE DE 1879',
       subtitles: [
         {
           startSec: 0.4,
           endSec: 6.8,
           speaker: winner.cfg.name.toUpperCase(),
           text: victory
-            ? 'El pabellón ondea sobre la rada entre columnas de humo negro y vítores de la tripulación.'
-            : 'Con el buque escorado entre llamas, la tripulación combate hasta el último instante con su bandera al tope.',
+            ? 'El pabellón ondea victorioso sobre el Pacífico entre columnas de humo negro.'
+            : 'Con el casco averiado entre llamas, la tripulación combate hasta el último instante.',
         },
       ],
       shots: [
@@ -463,18 +631,19 @@ export class NavalScene implements ActiveScene {
         },
       ],
       onComplete: () => {
-        const outcome = HISTORICAL_OUTCOMES[`iquique_${this.playerFaction}`];
+        const outcome = HISTORICAL_OUTCOMES[`${this.battle}_${this.playerFaction}`];
+        const defeated = this.ships.filter((s) => s.cfg.faction !== this.playerFaction && s.sunk).length;
         this.callbacks.onBattleEnd({
-          battle: 'iquique',
+          battle: this.battle,
           faction: this.playerFaction,
           victory,
           durationSec: this.battleDuration,
           shotsFired: this.ballistics.totalPlayerShots,
           hitsLanded: this.ballistics.totalPlayerHits,
-          enemiesDefeated: victory ? 1 : 0,
+          enemiesDefeated: defeated,
           objectivesText: victory
-            ? `${this.enemyShip.cfg.name} neutralizada en combate naval.`
-            : `${this.playerShip.cfg.name} sucumbió al fuego y espolón enemigo.`,
+            ? 'Escuadra enemiga neutralizada en alta mar.'
+            : `${this.playerShip.cfg.name} quedó fuera de combate.`,
           historicalOutcome: victory ? outcome.win : outcome.lose,
         });
       },
@@ -495,41 +664,54 @@ export class NavalScene implements ActiveScene {
     return target.clone().add(offset);
   }
 
-  private checkShipRammingCollision(): void {
-    if (this.huascar.sunk || this.esmeralda.sunk) return;
-    const hBow = this.huascar.getBowPosition();
-    const distCenter = this.huascar.root.position.distanceTo(this.esmeralda.root.position);
-    if (distCenter > 48) return;
+  private checkShipRammingCollisions(): void {
+    for (let a = 0; a < this.ships.length; a++) {
+      for (let b = a + 1; b < this.ships.length; b++) {
+        const sA = this.ships[a];
+        const sB = this.ships[b];
+        if (sA.sunk || sB.sunk) continue;
+        const distCenter = sA.root.position.distanceTo(sB.root.position);
+        if (distCenter > 52) continue;
 
-    // Check if Huáscar bow enters Esmeralda hull bounds
-    const localBow = this.esmeralda.root.worldToLocal(hBow.clone());
-    const ramHit = Math.abs(localBow.z) < this.esmeralda.cfg.length * 0.48 && Math.abs(localBow.x) < this.esmeralda.cfg.beam * 0.65;
+        if (sA.cfg.faction !== sB.cfg.faction) {
+          // Check if either ram-capable ironclad strikes the other
+          for (const [rammer, victim] of [
+            [sA, sB],
+            [sB, sA],
+          ] as [ShipController, ShipController][]) {
+            if (rammer.cfg.id === 'esmeralda' || rammer.ramCooldown > 0) continue;
+            const bow = rammer.getBowPosition();
+            const localBow = victim.root.worldToLocal(bow.clone());
+            const ramHit =
+              Math.abs(localBow.z) < victim.cfg.length * 0.48 &&
+              Math.abs(localBow.x) < victim.cfg.beam * 0.65;
+            if (ramHit && rammer.getSpeedMPS() > 4.5) {
+              rammer.ramCooldown = 9.0;
+              const ramDmg = Math.min(42, 16 + rammer.getSpeedMPS() * 1.8);
+              victim.applyRamDamage(ramDmg, 24);
+              rammer.applyRamDamage(5, 2);
+              this.vfx.spawnShipImpact(bow, false);
+              this.vfx.spawnWaterSplash(bow, true);
+              this.audio.playExplosion('wood', bow.distanceTo(this.camera.position));
+              this.setBanner(`¡ESPOLONAZO DE ${rammer.cfg.name.toUpperCase()}!`);
+              this.pushEvent(`¡Espolonazo de ${rammer.cfg.name} sobre ${victim.cfg.name}!`);
+              this.playRamCinematic(victim);
+            }
+          }
+        }
 
-    if (ramHit && this.huascar.ramCooldown <= 0) {
-      const relSpeed = this.huascar.getSpeedMPS();
-      if (relSpeed > 4.5) {
-        this.huascar.ramCooldown = 9.0;
-        const ramDamage = Math.min(44, 18 + relSpeed * 1.9);
-        this.esmeralda.applyRamDamage(ramDamage, 28);
-        this.huascar.applyRamDamage(4, 2);
-        this.vfx.spawnShipImpact(hBow, false);
-        this.vfx.spawnWaterSplash(hBow, true);
-        this.audio.playExplosion('wood', hBow.distanceTo(this.camera.position));
-        this.setBanner('¡ESPOLONAZO DEL HUÁSCAR! Daño severo en casco e inundación');
-        this.playRamCinematic();
+        if (distCenter < 28) {
+          const push = sB.root.position.clone().sub(sA.root.position).setY(0).normalize();
+          sB.root.position.addScaledVector(push, 0.35);
+          sA.root.position.addScaledVector(push, -0.35);
+        }
       }
-    }
-
-    // Soft separation push so hulls don't interpenetrate endlessly
-    if (distCenter < 26) {
-      const push = this.esmeralda.root.position.clone().sub(this.huascar.root.position).setY(0).normalize();
-      this.esmeralda.root.position.addScaledVector(push, 0.35);
-      this.huascar.root.position.addScaledVector(push, -0.2);
     }
   }
 
   public update(dt: number, elapsed: number): void {
     this.ocean.update(elapsed);
+    this.wakes.update(dt);
     this.ramCinematicCooldown = Math.max(0, this.ramCinematicCooldown - dt);
     this.boardingCooldown = Math.max(0, this.boardingCooldown - dt);
     if (this.statusBannerTimer > 0) {
@@ -538,8 +720,8 @@ export class NavalScene implements ActiveScene {
     }
 
     const isCutscene = this.cinematics.isPlaying();
+    const activeEnemy = this.getActiveEnemyTarget();
 
-    // Player steering & turret aiming
     if (!isCutscene && !this.ended) {
       this.battleDuration += dt;
       let steer = 0;
@@ -547,29 +729,36 @@ export class NavalScene implements ActiveScene {
       if (this.keys.has('KeyD')) steer += 1;
       this.playerShip.steerRudder(steer, dt);
 
-      // Raycast mouse to sea plane y=0 for aim reticle
       this.aimRaycaster.setFromCamera(this.mouseNDC, this.camera);
       if (this.aimRaycaster.ray.intersectPlane(this.seaPlane, this.aimHitPoint)) {
-        // Clamp aim point to sensible tactical range
         const offset = this.aimHitPoint.sub(this.playerShip.root.position);
         if (offset.length() > 750) offset.setLength(750);
         this.aimWorldPoint.copy(this.playerShip.root.position).add(offset);
       } else {
-        this.aimWorldPoint.copy(this.enemyShip.root.position);
+        this.aimWorldPoint.copy(activeEnemy.root.position);
       }
       this.aimRing.position.set(this.aimWorldPoint.x, 0.45, this.aimWorldPoint.z);
       this.aimRing.visible = true;
       this.playerShip.aimTurretAtWorldPoint(this.aimWorldPoint);
 
-      this.ai.update(dt, this.enemyShip, this.playerShip, this.ballistics, this.vfx, this.audio, this.camera.position);
+      // Update AI for all non-player ships
+      for (const s of this.ships) {
+        if (s === this.playerShip || s.sunk) continue;
+        const aiTarget =
+          s.cfg.faction === this.playerFaction
+            ? activeEnemy
+            : this.playerShip;
+        this.ai.update(dt, s, aiTarget, this.ballistics, this.vfx, this.audio, this.camera.position);
+      }
     } else {
       this.aimRing.visible = false;
     }
 
-    this.huascar.update(dt, elapsed, this.vfx);
-    this.esmeralda.update(dt, elapsed, this.vfx);
-    this.ballistics.update(dt, elapsed, [this.huascar, this.esmeralda], this.playerShip, this.vfx, this.audio, this.camera.position);
-    this.checkShipRammingCollision();
+    for (const s of this.ships) {
+      s.update(dt, elapsed, this.vfx, this.wakes);
+    }
+    this.ballistics.update(dt, elapsed, this.ships, this.playerShip, this.vfx, this.audio, this.camera.position);
+    this.checkShipRammingCollisions();
 
     if (!isCutscene) {
       const desired = this.getDesiredTacticalCamPos();
@@ -584,30 +773,43 @@ export class NavalScene implements ActiveScene {
 
     this.vfx.update(dt, this.camera);
 
-    // Check victory / defeat
-    if (!this.ended && !isCutscene && (this.huascar.sunk || this.esmeralda.sunk)) {
-      this.ended = true;
-      const victory = this.enemyShip.sunk && !this.playerShip.sunk;
-      this.playEndingCinematic(victory);
+    if (!this.ended && !isCutscene) {
+      const enemiesAlive = this.ships.some((s) => s.cfg.faction !== this.playerFaction && !s.sunk);
+      if (this.playerShip.sunk || !enemiesAlive) {
+        this.ended = true;
+        this.playEndingCinematic(!this.playerShip.sunk && !enemiesAlive);
+      }
     }
 
     if (!isCutscene && !this.ended) {
-      const delta = this.enemyShip.root.position.clone().sub(this.playerShip.root.position);
+      const delta = activeEnemy.root.position.clone().sub(this.playerShip.root.position);
       const dist = delta.length();
       const bearing = ((THREE.MathUtils.radToDeg(Math.atan2(delta.x, -delta.z)) % 360) + 360) % 360;
-      const bowDist = this.huascar.getBowPosition().distanceTo(this.esmeralda.root.position);
+      const bowDist = this.playerShip.getBowPosition().distanceTo(activeEnemy.root.position);
       this.callbacks.onHudUpdate({
+        battle: this.battle,
         playerShip: { ...this.playerShip.state },
-        enemyShip: { ...this.enemyShip.state },
+        enemyShip: { ...activeEnemy.state },
+        allShips: this.ships.map((s) => ({
+          name: s.cfg.name,
+          faction: s.cfg.faction,
+          x: s.root.position.x,
+          z: s.root.position.z,
+          headingDeg: s.state.headingDeg,
+          isPlayer: s === this.playerShip,
+          sunk: s.sunk,
+        })),
         distanceMeters: Math.round(dist),
         bearingDeg: Math.round(bearing),
-        ramReady: this.playerFaction === 'peru' && bowDist < 120 && this.huascar.state.telegraph >= 2,
+        ramReady: this.playerShip.cfg.id !== 'esmeralda' && bowDist < 120 && this.playerShip.state.telegraph >= 2,
         boardingReady: this.playerFaction === 'chile' && dist < 44,
         canDamageControl:
           this.playerShip.state.damageControlCooldown <= 0 &&
           (this.playerShip.state.fire > 0 || this.playerShip.state.flooding > 0),
         cameraMode: this.cameraMode,
         statusBanner: this.statusBanner,
+        eventFeed: [...this.eventFeed],
+        minimapVisible: this.minimapVisible,
       });
     }
   }
@@ -625,10 +827,14 @@ export class NavalScene implements ActiveScene {
       t.removeEventListener(e, fn);
     }
     this.listeners = [];
+    this.wakes.dispose();
     this.vfx.dispose();
     this.ballistics.dispose();
     this.ocean.dispose();
     this.sunLight.dispose();
+    for (const s of this.ships) {
+      s.dispose(this.scene);
+    }
     this.disposables.forEach((d) => d.dispose());
   }
 }

@@ -47,6 +47,7 @@ export class MorroTerrain {
   public readonly seaLevelY = -85;
 
   private disposables: { dispose(): void }[] = [];
+  private blockadeShips: THREE.Object3D[] = [];
   private scene: THREE.Scene;
 
   constructor(scene: THREE.Scene, assets: AssetManager) {
@@ -326,6 +327,9 @@ export class MorroTerrain {
     placeSandbag(-4, 76, Math.PI * 0.3);
     placeSandbag(-6, 88, -Math.PI * 0.3);
     placeSandbag(-14, 72, 0.15);
+    placeProp('Trench_Revetment', 2, 82, -Math.PI * 0.5);
+    placeProp('Gabion_Cluster', -4, 86, 0.4);
+    placeProp('Cheval_De_Frise', 8, 78, Math.PI * 0.45);
     placeProp('Ammo_Crate', -10, 80, 0.4);
     placeProp('Powder_Barrel', -13, 84, 0.0);
     placeCannon('parrott_ciudadela', -5, 82, -Math.PI * 0.5);
@@ -335,6 +339,10 @@ export class MorroTerrain {
     placeSandbag(46, -28, Math.PI * 0.35);
     placeSandbag(45, -16, -Math.PI * 0.35);
     placeSandbag(36, -32, 0.05);
+    placeProp('Trench_Revetment', 51, -22, -Math.PI * 0.5);
+    placeProp('Gabion_Cluster', 42, -16, -0.35);
+    placeProp('Cheval_De_Frise', 55, -18, Math.PI * 0.5);
+    placeProp('Cheval_De_Frise', 54, -27, Math.PI * 0.4);
     placeProp('Ammo_Crate', 40, -24, 0.2);
     placeProp('Powder_Barrel', 36, -19, 0.0);
     placeCannon('parrott_este', 44, -22, -Math.PI * 0.52);
@@ -344,10 +352,28 @@ export class MorroTerrain {
     placeSandbag(-24, -51, Math.PI * 0.42);
     placeSandbag(-27, -37, -Math.PI * 0.32);
     placeSandbag(-34, -56, 0.1);
+    placeProp('Trench_Revetment', -20, -45, -Math.PI * 0.48);
+    placeProp('Gabion_Cluster', -25, -35, 0.25);
+    placeProp('Cheval_De_Frise', -16, -42, Math.PI * 0.52);
     placeProp('Ammo_Crate', -31, -43, 0.5);
     placeProp('Powder_Barrel', -36, -49, 0.0);
     placeCannon('parrott_morro_1', -26, -46, -Math.PI * 0.48);
     placeCannon('parrott_morro_2', -28, -39, -Math.PI * 0.35);
+
+    // Distant Chilean blockade warships visible off the 130m Morro cliff
+    const blockade1 = assets.cloneRigged('cochrane').scene;
+    blockade1.position.set(-245, this.seaLevelY + 0.5, -35);
+    blockade1.rotation.y = 0.35;
+    blockade1.scale.setScalar(0.65);
+    scene.add(blockade1);
+    this.blockadeShips.push(blockade1);
+
+    const blockade2 = assets.cloneRigged('esmeralda').scene;
+    blockade2.position.set(-295, this.seaLevelY + 0.5, 48);
+    blockade2.rotation.y = -0.22;
+    blockade2.scale.setScalar(0.65);
+    scene.add(blockade2);
+    this.blockadeShips.push(blockade2);
 
     // Chilean eastern forward cover line (so attacker has natural sandbag/berm stepping stones)
     placeSandbag(110, 8, Math.PI * 0.52);
@@ -445,6 +471,15 @@ export class MorroTerrain {
       });
       // Geometry and materials are shared with the AssetManager cache: never dispose them here.
       this.scene.remove(c.mesh);
+    }
+    for (const sh of this.blockadeShips) {
+      sh.traverse((obj) => {
+        const skinned = obj as THREE.SkinnedMesh;
+        if (skinned.isSkinnedMesh && !obj.userData.sharedSkeleton) {
+          skinned.skeleton.dispose();
+        }
+      });
+      this.scene.remove(sh);
     }
     this.disposables.forEach((d) => d.dispose());
   }

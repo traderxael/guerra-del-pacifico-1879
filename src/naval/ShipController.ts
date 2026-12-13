@@ -4,21 +4,25 @@ import { AudioEngine } from '../core/AudioEngine';
 import { VfxSystem } from '../core/VfxSystem';
 import { Faction, ShipDamageState } from '../types/game';
 import { getWaveHeight } from './OceanShader';
+import { ShipWakeSystem } from './ShipWake';
 
 export interface ShipConfig {
-  id: 'huascar' | 'esmeralda';
+  id: 'huascar' | 'esmeralda' | 'cochrane' | 'blanco';
+  modelKey: 'huascar' | 'esmeralda' | 'cochrane';
   name: string;
   faction: Faction;
   maxSpeedKnots: number;
   turnRateDegPerSec: number;
   length: number;
   beam: number;
-  armorStrength: number; // 0.1 for wood, 0.78 for Huascar ironclad
+  armorStrength: number; // 0.15 for wood, 0.78 Huáscar, 0.86 Cochrane/Blanco
   hasTurret: boolean;
+  broadsideDamage: number;
 }
 
 export const HUASCAR_CFG: ShipConfig = {
   id: 'huascar',
+  modelKey: 'huascar',
   name: 'Monitor Huáscar',
   faction: 'peru',
   maxSpeedKnots: 12.25,
@@ -27,18 +31,49 @@ export const HUASCAR_CFG: ShipConfig = {
   beam: 10.7,
   armorStrength: 0.78,
   hasTurret: true,
+  broadsideDamage: 24,
 };
 
 export const ESMERALDA_CFG: ShipConfig = {
   id: 'esmeralda',
+  modelKey: 'esmeralda',
   name: 'Corbeta Esmeralda',
   faction: 'chile',
-  maxSpeedKnots: 4.8, // calderas averiadas históricamente en Iquique
+  maxSpeedKnots: 4.8,
   turnRateDegPerSec: 10.5,
   length: 61.0,
   beam: 9.4,
   armorStrength: 0.15,
   hasTurret: false,
+  broadsideDamage: 7.5,
+};
+
+export const COCHRANE_CFG: ShipConfig = {
+  id: 'cochrane',
+  modelKey: 'cochrane',
+  name: 'Blindado Almirante Cochrane',
+  faction: 'chile',
+  maxSpeedKnots: 12.8,
+  turnRateDegPerSec: 11.5,
+  length: 64.0,
+  beam: 14.0,
+  armorStrength: 0.86,
+  hasTurret: false,
+  broadsideDamage: 15.5,
+};
+
+export const BLANCO_CFG: ShipConfig = {
+  id: 'blanco',
+  modelKey: 'cochrane',
+  name: 'Blindado Blanco Encalada',
+  faction: 'chile',
+  maxSpeedKnots: 11.0,
+  turnRateDegPerSec: 10.8,
+  length: 64.0,
+  beam: 14.0,
+  armorStrength: 0.84,
+  hasTurret: false,
+  broadsideDamage: 14.0,
 };
 
 export interface FiredProjectileSpec {
@@ -69,15 +104,19 @@ export class ShipController {
   private targetTurretYaw = 0;
   private currentTurretYaw = 0;
   private smokeTimer = 0;
+  private wakeTimer = 0;
   private fireVfxTimer = 0;
   public sunk = false;
   public sinkProgress = 0;
   public ramCooldown = 0;
   public gunElevationRad = 0.08;
 
+  private fwdVec = new THREE.Vector3();
+  private rightVec = new THREE.Vector3();
+
   constructor(cfg: ShipConfig, assets: AssetManager, startPos: THREE.Vector3, startHeadingRad: number) {
     this.cfg = cfg;
-    const loaded = assets.cloneStatic(cfg.id);
+    const loaded = assets.cloneRigged(cfg.modelKey);
     this.model = loaded.scene;
     this.root.add(this.model);
     this.root.position.copy(startPos);
@@ -122,12 +161,11 @@ export class ShipController {
   }
 
   public getForward(): THREE.Vector3 {
-    // Models exported with bow pointing -Z in Three.js
-    return new THREE.Vector3(0, 0, -1).applyAxisAngle(new THREE.Vector3(0, 1, 0), this.root.rotation.y).normalize();
+    return this.fwdVec.set(0, 0, -1).applyAxisAngle(THREE.Object3D.DEFAULT_UP, this.root.rotation.y).normalize();
   }
 
   public getRight(): THREE.Vector3 {
-    return new THREE.Vector3(1, 0, 0).applyAxisAngle(new THREE.Vector3(0, 1, 0), this.root.rotation.y).normalize();
+    return this.rightVec.set(1, 0, 0).applyAxisAngle(THREE.Object3D.DEFAULT_UP, this.root.rotation.y).normalize();
   }
 
   public getBowPosition(): THREE.Vector3 {
@@ -150,7 +188,6 @@ export class ShipController {
     if (Math.abs(inputDir) > 0.01) {
       this.state.rudderDeg = THREE.MathUtils.clamp(this.state.rudderDeg + inputDir * 36 * dt, -35, 35);
     } else {
-      // Gentle self-centering when not actively turning
       this.state.rudderDeg = THREE.MathUtils.lerp(this.state.rudderDeg, 0, Math.min(1, dt * 0.6));
     }
   }
@@ -158,14 +195,13 @@ export class ShipController {
   public aimTurretAtWorldPoint(target: THREE.Vector3): void {
     if (!this.cfg.hasTurret) return;
     const local = this.root.worldToLocal(target.clone());
-    // Forward is -Z, Right is +X
     const desiredYaw = Math.atan2(-local.x, -local.z);
     this.targetTurretYaw = desiredYaw;
   }
 
   public setGunElevationFromDistance(dist: number, isHeavy: boolean): void {
     const v = isHeavy ? 148 : 132;
-    const g = 18.0; // gameplay ballistic gravity
+    const g = 18.0;
     const sin2 = Math.min(0.92, (dist * g) / (v * v));
     this.gunElevationRad = Math.max(0.03, Math.min(0.42, 0.5 * Math.asin(sin2)));
   }
@@ -205,7 +241,7 @@ export class ShipController {
           origin: muzzle,
           velocity: dir.multiplyScalar(148),
           caliber: 'heavy300',
-          damage: 24,
+          damage: this.cfg.broadsideDamage,
           owner: this,
         });
         vfx.spawnMuzzleSmoke(muzzle, fwd, true);
@@ -214,15 +250,16 @@ export class ShipController {
       return specs;
     }
 
-    // Esmeralda: fire oriented broadside (port or starboard whichever faces aimPoint)
+    // Esmeralda / Cochrane / Blanco Encalada broadside
     this.state.reloadMain = 0;
     const localTarget = this.root.worldToLocal(aimPoint.clone());
     const useStarboard = localTarget.x >= 0;
     const gunList = useStarboard ? this.stbdGuns : this.portGuns;
     const sideSign = useStarboard ? 1 : -1;
-    const broadsideDir = this.getRight().multiplyScalar(sideSign).normalize();
+    const broadsideDir = this.getRight().clone().multiplyScalar(sideSign).normalize();
     const dist = this.root.position.distanceTo(aimPoint);
-    this.setGunElevationFromDistance(dist, false);
+    const isHeavyArmoredBroadside = this.cfg.modelKey === 'cochrane';
+    this.setGunElevationFromDistance(dist, isHeavyArmoredBroadside);
 
     const activeGuns = gunList.length > 0 ? gunList : [this.root];
     for (let i = 0; i < activeGuns.length; i++) {
@@ -238,23 +275,23 @@ export class ShipController {
         .clone()
         .add(new THREE.Vector3(0, Math.tan(this.gunElevationRad), 0))
         .normalize();
-      dir.x += (Math.random() - 0.5) * 0.032;
-      dir.y += (Math.random() - 0.5) * 0.018;
-      dir.z += (Math.random() - 0.5) * 0.032;
+      dir.x += (Math.random() - 0.5) * 0.026;
+      dir.y += (Math.random() - 0.5) * 0.014;
+      dir.z += (Math.random() - 0.5) * 0.026;
       dir.normalize();
 
       specs.push({
         origin: gPos,
-        velocity: dir.multiplyScalar(132),
-        caliber: 'medium',
-        damage: 7.5,
+        velocity: dir.multiplyScalar(isHeavyArmoredBroadside ? 146 : 132),
+        caliber: isHeavyArmoredBroadside ? 'heavy300' : 'medium',
+        damage: this.cfg.broadsideDamage,
         owner: this,
       });
-      if (i % 2 === 0) {
+      if (i % 2 === 0 || isHeavyArmoredBroadside) {
         vfx.spawnMuzzleSmoke(gPos, broadsideDir, true);
       }
     }
-    audio.playCannonBoom('medium', 0);
+    audio.playCannonBoom(isHeavyArmoredBroadside ? 'heavy300' : 'medium', 0);
     return specs;
   }
 
@@ -306,9 +343,6 @@ export class ShipController {
     const fwd = this.getForward();
     const right = this.getRight();
     const hitOffset = impactPos.clone().sub(this.root.position).setY(0);
-    // An impact straight above or below the hull centre leaves a zero
-    // horizontal offset, which normalized to zero and made every dot product
-    // 0, i.e. an automatic ricochet. Treat it as a square hit instead.
     const degenerate = hitOffset.lengthSq() < 1e-6;
     const hitVec = hitOffset.normalize();
     const sideDot = degenerate ? 1 : Math.abs(hitVec.dot(right));
@@ -327,16 +361,16 @@ export class ShipController {
       return { ricochet: true, damageDealt: chipDmg };
     }
 
-    const armorMult = 1.0 - this.cfg.armorStrength * (caliber === 'heavy300' ? 0.25 : 0.65);
+    const armorMult = 1.0 - this.cfg.armorStrength * (caliber === 'heavy300' ? 0.35 : 0.65);
     const dmg = baseDamage * armorMult;
     this.state.hull = Math.max(0, this.state.hull - dmg);
     this.state.crew = Math.max(0, this.state.crew - dmg * 0.55);
 
     if (Math.random() < (this.cfg.id === 'esmeralda' ? 0.35 : 0.14)) {
-      this.state.fire = Math.min(100, this.state.fire + (caliber === 'heavy300' ? 26 : 12));
+      this.state.fire = Math.min(100, this.state.fire + (caliber === 'heavy300' ? 24 : 12));
     }
     if (impactPos.y < 1.3 || caliber === 'heavy300') {
-      this.state.flooding = Math.min(100, this.state.flooding + (this.cfg.id === 'esmeralda' ? 11 : 5));
+      this.state.flooding = Math.min(100, this.state.flooding + (this.cfg.id === 'esmeralda' ? 11 : 4.5));
     }
     if (Math.random() < 0.22) {
       this.state.boilers = Math.max(25, this.state.boilers - 8);
@@ -356,21 +390,19 @@ export class ShipController {
     this.state.crew = Math.max(0, this.state.crew - hullDmg * 0.4);
   }
 
-  public update(dt: number, elapsed: number, vfx: VfxSystem): void {
+  public update(dt: number, elapsed: number, vfx: VfxSystem, wake?: ShipWakeSystem): void {
     if (this.flagMixer) {
       this.flagMixer.update(dt);
     }
     if (this.ramCooldown > 0) this.ramCooldown = Math.max(0, this.ramCooldown - dt);
 
-    // Reload timers (crew loss slows reload slightly)
     const crewFactor = 0.65 + 0.35 * (this.state.crew / 100);
-    const mainReloadTime = this.cfg.hasTurret ? 8.5 : 6.2;
+    const mainReloadTime = this.cfg.hasTurret ? 8.5 : this.cfg.modelKey === 'cochrane' ? 7.6 : 6.2;
     const altReloadTime = 5.0;
     this.state.reloadMain = Math.min(1, this.state.reloadMain + (dt / mainReloadTime) * crewFactor);
     this.state.reloadAlt = Math.min(1, this.state.reloadAlt + (dt / altReloadTime) * crewFactor);
     this.state.damageControlCooldown = Math.max(0, this.state.damageControlCooldown - dt);
 
-    // Ongoing fire & flooding damage
     if (!this.sunk) {
       if (this.state.fire > 0) {
         this.state.hull = Math.max(0, this.state.hull - (this.state.fire * 0.025) * dt);
@@ -389,15 +421,13 @@ export class ShipController {
       }
     }
 
-    // Propulsion physics (1 knot ≈ 1.4 m/s scaled for engaging tactical pace)
     const maxMPS = this.cfg.maxSpeedKnots * 1.35 * (0.35 + 0.65 * (this.state.boilers / 100));
     const telegraphFrac = this.state.telegraph === -1 ? -0.35 : this.state.telegraph / 3.0;
     const targetSpeed = this.sunk ? 0 : maxMPS * telegraphFrac;
-    const accel = this.cfg.id === 'huascar' ? 2.4 : 1.1;
+    const accel = this.cfg.id === 'esmeralda' ? 1.1 : 2.3;
     this.speedMetersPerSec = THREE.MathUtils.lerp(this.speedMetersPerSec, targetSpeed, Math.min(1, dt * accel * 0.35));
     this.state.speedKnots = Math.abs(this.speedMetersPerSec / 1.35);
 
-    // Rudder turning scaled by speed
     const rudderEffectiveness = (0.35 + 0.65 * (this.state.rudder / 100)) * Math.min(1.0, Math.abs(this.speedMetersPerSec) / 4.5 + 0.2);
     const turnSign = this.speedMetersPerSec >= -0.2 ? 1 : -1;
     const yawDelta =
@@ -414,11 +444,9 @@ export class ShipController {
     this.velocity.copy(fwd).multiplyScalar(this.speedMetersPerSec);
     this.root.position.addScaledVector(this.velocity, dt);
 
-    // Heading in compass degrees (0 = North/-Z, 90 = East/+X)
     const rawHeading = THREE.MathUtils.radToDeg(-this.root.rotation.y);
     this.state.headingDeg = ((rawHeading % 360) + 360) % 360;
 
-    // Buoyancy & ocean wave pitch/roll + sinking list
     const pos = this.root.position;
     const waveC = getWaveHeight(pos.x, pos.z, elapsed);
     const bowP = pos.clone().addScaledVector(fwd, this.cfg.length * 0.36);
@@ -439,12 +467,11 @@ export class ShipController {
       this.sinkProgress = Math.min(1, this.sinkProgress + dt * 0.085);
     }
 
-    const baseDraftLift = this.cfg.id === 'huascar' ? 0.45 : 0.15;
+    const baseDraftLift = this.cfg.id === 'huascar' ? 0.45 : 0.22;
     this.root.position.y = waveC + baseDraftLift - this.sinkProgress * 9.5 - (this.state.flooding / 100) * 1.1;
     this.model.rotation.x = pitch - this.sinkProgress * 0.28;
     this.model.rotation.z = waveRoll + floodList + this.sinkProgress * 0.38;
 
-    // Animate Coles Turret traverse, rudder & propeller
     if (this.turretNode) {
       let diff = this.targetTurretYaw - this.currentTurretYaw;
       while (diff > Math.PI) diff -= Math.PI * 2;
@@ -463,7 +490,6 @@ export class ShipController {
       this.propellerNode.rotation.z += this.speedMetersPerSec * dt * 2.5;
     }
 
-    // Coal smokestack emission
     if (!this.sunk && this.smokestackTip && this.state.telegraph !== 0) {
       this.smokeTimer += dt;
       const interval = this.state.telegraph >= 2 ? 0.14 : 0.24;
@@ -474,5 +500,27 @@ export class ShipController {
         vfx.spawnCoalSmoke(tipPos);
       }
     }
+
+    if (wake && !this.sunk && Math.abs(this.speedMetersPerSec) > 1.2) {
+      this.wakeTimer += dt;
+      if (this.wakeTimer >= 0.16) {
+        this.wakeTimer = 0;
+        wake.emitShipWake(this.root.position, fwd, right, this.cfg.length, this.cfg.beam, this.speedMetersPerSec);
+      }
+    }
+  }
+
+  public dispose(scene: THREE.Scene): void {
+    if (this.flagMixer) {
+      this.flagMixer.stopAllAction();
+      this.flagMixer.uncacheRoot(this.model);
+    }
+    this.root.traverse((obj) => {
+      const skinned = obj as THREE.SkinnedMesh;
+      if (skinned.isSkinnedMesh && !obj.userData.sharedSkeleton) {
+        skinned.skeleton.dispose();
+      }
+    });
+    scene.remove(this.root);
   }
 }

@@ -24,6 +24,10 @@ EXPECTED = {
         "nodes": ["Port_Guns", "Starboard_Guns", "Smokestack_Tip", "Rudder"],
         "anims": ["FlagWave"],
     },
+    "cochrane.glb": {
+        "nodes": ["Casemate_Armor", "Port_Guns", "Starboard_Guns", "Smokestack_Tip", "Rudder", "Propeller"],
+        "anims": ["FlagWave"],
+    },
     "soldier_chile.glb": {
         "nodes": ["Soldier_chile", "WeaponSocket"],
         "anims": ["Idle", "Walk", "Run", "Aim", "Fire", "Reload", "BayonetCharge", "Death", "Salute"],
@@ -45,7 +49,16 @@ EXPECTED = {
         "anims": ["FireRecoil"],
     },
     "fort_props.glb": {
-        "nodes": ["Sandbag_Wall", "Ammo_Crate", "Powder_Barrel", "Landmine_Polvorin", "Flagpole_Morro"],
+        "nodes": [
+            "Sandbag_Wall",
+            "Ammo_Crate",
+            "Powder_Barrel",
+            "Landmine_Polvorin",
+            "Flagpole_Morro",
+            "Gabion_Cluster",
+            "Cheval_De_Frise",
+            "Trench_Revetment",
+        ],
         "anims": [],
     },
 }

@@ -8,6 +8,7 @@ import { VfxSystem } from './core/VfxSystem';
 import { LandScene } from './land/LandScene';
 import { NavalScene } from './naval/NavalScene';
 import { OceanSurface, getWaveHeight } from './naval/OceanShader';
+import { ShipWakeSystem } from './naval/ShipWake';
 import { BattleId, BattleStats, Faction, GameState, QualityPreset } from './types/game';
 import { HudController } from './ui/HudController';
 import { MenuSystem } from './ui/MenuSystem';
@@ -16,11 +17,12 @@ class MenuDioramaScene implements ActiveScene {
   public readonly scene = new THREE.Scene();
   public readonly camera: THREE.PerspectiveCamera;
   private ocean: OceanSurface;
+  private wakes: ShipWakeSystem;
   private vfx: VfxSystem;
-  private huascar: THREE.Object3D;
-  private esmeralda: THREE.Object3D;
+  private ships: THREE.Object3D[] = [];
   private mixers: THREE.AnimationMixer[] = [];
   private smokeTimer = 0;
+  private wakeTimer = 0;
 
   constructor(engine: Engine, assets: AssetManager) {
     this.camera = new THREE.PerspectiveCamera(46, window.innerWidth / Math.max(1, window.innerHeight), 0.5, 2500);
@@ -35,65 +37,79 @@ class MenuDioramaScene implements ActiveScene {
 
     this.ocean = new OceanSurface(2200, 128, new THREE.Color('#7f9bb5'), 0.0014);
     this.scene.add(this.ocean.mesh);
+    this.wakes = new ShipWakeSystem(this.scene);
     this.vfx = new VfxSystem(this.scene);
 
-    const hLoaded = assets.cloneStatic('huascar');
-    this.huascar = hLoaded.scene;
-    this.huascar.position.set(-22, 0, -18);
-    this.huascar.rotation.y = -0.35;
-    this.scene.add(this.huascar);
-    if (hLoaded.animations.length > 0) {
-      const m = new THREE.AnimationMixer(this.huascar);
-      hLoaded.animations.forEach((c) => m.clipAction(c).play());
-      this.mixers.push(m);
-    }
-
-    const eLoaded = assets.cloneStatic('esmeralda');
-    this.esmeralda = eLoaded.scene;
-    this.esmeralda.position.set(28, 0, 14);
-    this.esmeralda.rotation.y = 0.28;
-    this.scene.add(this.esmeralda);
-    if (eLoaded.animations.length > 0) {
-      const m = new THREE.AnimationMixer(this.esmeralda);
-      eLoaded.animations.forEach((c) => m.clipAction(c).play());
-      this.mixers.push(m);
+    const setups: [ 'huascar' | 'esmeralda' | 'cochrane', [number, number, number], number ][] = [
+      ['huascar', [-26, 0, -18], -0.35],
+      ['esmeralda', [26, 0, 14], 0.28],
+      ['cochrane', [2, 0, -52], 0.12],
+    ];
+    for (const [key, pos, rot] of setups) {
+      const loaded = assets.cloneRigged(key);
+      loaded.scene.position.set(pos[0], pos[1], pos[2]);
+      loaded.scene.rotation.y = rot;
+      this.scene.add(loaded.scene);
+      this.ships.push(loaded.scene);
+      if (loaded.animations.length > 0) {
+        const m = new THREE.AnimationMixer(loaded.scene);
+        loaded.animations.forEach((c) => m.clipAction(c).play());
+        this.mixers.push(m);
+      }
     }
   }
 
   public update(dt: number, elapsed: number): void {
     this.ocean.update(elapsed);
+    this.wakes.update(dt);
     this.mixers.forEach((m) => m.update(dt));
 
-    this.huascar.position.y = getWaveHeight(this.huascar.position.x, this.huascar.position.z, elapsed);
-    this.huascar.rotation.z = Math.sin(elapsed * 0.9) * 0.03;
-
-    this.esmeralda.position.y = getWaveHeight(this.esmeralda.position.x, this.esmeralda.position.z, elapsed);
-    this.esmeralda.rotation.z = Math.cos(elapsed * 0.85) * 0.035;
+    this.ships.forEach((s, idx) => {
+      s.position.y = getWaveHeight(s.position.x, s.position.z, elapsed) + 0.25;
+      s.rotation.z = Math.sin(elapsed * 0.9 + idx) * 0.03;
+    });
 
     this.smokeTimer += dt;
-    if (this.smokeTimer > 0.25) {
+    if (this.smokeTimer > 0.28) {
       this.smokeTimer = 0;
-      const tipH = this.huascar.getObjectByName('Smokestack_Tip');
-      if (tipH) {
-        const p = new THREE.Vector3();
-        tipH.getWorldPosition(p);
-        this.vfx.spawnCoalSmoke(p);
+      for (const s of this.ships) {
+        const tip = s.getObjectByName('Smokestack_Tip');
+        if (tip) {
+          const p = new THREE.Vector3();
+          tip.getWorldPosition(p);
+          this.vfx.spawnCoalSmoke(p);
+        }
       }
-      const tipE = this.esmeralda.getObjectByName('Smokestack_Tip');
-      if (tipE) {
-        const p = new THREE.Vector3();
-        tipE.getWorldPosition(p);
-        this.vfx.spawnCoalSmoke(p);
+    }
+
+    this.wakeTimer += dt;
+    if (this.wakeTimer > 0.24) {
+      this.wakeTimer = 0;
+      for (const s of this.ships) {
+        const fwd = new THREE.Vector3(0, 0, -1).applyAxisAngle(THREE.Object3D.DEFAULT_UP, s.rotation.y);
+        const right = new THREE.Vector3(1, 0, 0).applyAxisAngle(THREE.Object3D.DEFAULT_UP, s.rotation.y);
+        this.wakes.emitShipWake(s.position, fwd, right, 60, 11, 5.5);
       }
     }
 
     const ang = elapsed * 0.07;
-    this.camera.position.set(Math.sin(ang) * 78, 18 + Math.sin(elapsed * 0.2) * 2.5, Math.cos(ang) * 78);
-    this.camera.lookAt(0, 4, 0);
+    this.camera.position.set(Math.sin(ang) * 86, 20 + Math.sin(elapsed * 0.2) * 2.5, Math.cos(ang) * 86);
+    this.camera.lookAt(0, 4, -12);
     this.vfx.update(dt, this.camera);
   }
 
   public dispose(): void {
+    this.mixers.forEach((m) => m.stopAllAction());
+    for (const s of this.ships) {
+      s.traverse((obj) => {
+        const skinned = obj as THREE.SkinnedMesh;
+        if (skinned.isSkinnedMesh && !obj.userData.sharedSkeleton) {
+          skinned.skeleton.dispose();
+        }
+      });
+      this.scene.remove(s);
+    }
+    this.wakes.dispose();
     this.vfx.dispose();
     this.ocean.dispose();
   }
@@ -120,7 +136,8 @@ class GameApp {
     this.engine.setTickHook((rawDt, camera) => this.cinematics.update(rawDt, camera));
 
     this.menu = new MenuSystem({
-      onStartBattle: (battle, faction) => this.startBattle(battle, faction),
+      onStartBattle: (battle, faction) => this.startBattle(battle, faction, false),
+      onPreviewCinematic: (battle, faction) => this.startBattle(battle, faction, true),
       onResume: () => this.resumeGame(),
       onReturnToMenu: () => this.returnToMenu(),
       onReplayCinematic: () => this.replayCurrentIntro(),
@@ -200,7 +217,7 @@ class GameApp {
     this.menu.showMainMenu();
   }
 
-  public startBattle(battle: BattleId, faction: Faction): void {
+  public startBattle(battle: BattleId, faction: Faction, previewOnly = false): void {
     this.audio.unlock();
     this.cinematics.cancel();
     this.menu.hide();
@@ -211,8 +228,18 @@ class GameApp {
     this.navalScene = null;
     this.landScene = null;
 
-    if (battle === 'iquique') {
-      const scene = new NavalScene(this.engine, this.assets, this.audio, this.cinematics, faction, {
+    const onDone = previewOnly
+      ? () => {
+          this.returnToMenu();
+          this.setState('gallery');
+          this.menu.showCinematicsGallery();
+        }
+      : () => {
+          this.setState('playing');
+        };
+
+    if (battle === 'iquique' || battle === 'angamos') {
+      const scene = new NavalScene(this.engine, this.assets, this.audio, this.cinematics, battle, faction, {
         onHudUpdate: (s) => {
           if (this.gameState === 'playing') this.hud.updateNaval(s);
         },
@@ -221,9 +248,7 @@ class GameApp {
       this.navalScene = scene;
       this.engine.setScene(scene);
       this.setState('cutscene');
-      scene.startIntroCinematic(() => {
-        this.setState('playing');
-      });
+      scene.startIntroCinematic(onDone);
     } else {
       const scene = new LandScene(this.engine, this.assets, this.audio, this.cinematics, faction, {
         onHudUpdate: (s) => {
@@ -234,14 +259,12 @@ class GameApp {
       this.landScene = scene;
       this.engine.setScene(scene);
       this.setState('cutscene');
-      scene.startIntroCinematic(() => {
-        this.setState('playing');
-      });
+      scene.startIntroCinematic(onDone);
     }
   }
 
   private replayCurrentIntro(): void {
-    this.startBattle(this.activeBattle, this.activeFaction);
+    this.startBattle(this.activeBattle, this.activeFaction, false);
   }
 
   private pauseGame(): void {
@@ -308,10 +331,19 @@ class GameApp {
         });
         return { skinnedMeshes, skeletons: skeletons.size, boneTextures };
       },
-      startBattle: (battle: BattleId, faction: Faction) => this.startBattle(battle, faction),
+      startBattle: (battle: BattleId, faction: Faction) => this.startBattle(battle, faction, false),
+      openGallery: () => {
+        this.setState('gallery');
+        this.menu.showCinematicsGallery();
+      },
+      previewCinematic: (battle: BattleId, faction: Faction) => this.startBattle(battle, faction, true),
       skipCinematic: () => this.cinematics.skip(),
       togglePerspective: () => {
         if (this.landScene) this.landScene.player.togglePerspective();
+      },
+      toggleMinimap: () => {
+        if (this.navalScene) this.navalScene.minimapVisible = !this.navalScene.minimapVisible;
+        if (this.landScene) this.landScene.minimapVisible = !this.landScene.minimapVisible;
       },
       triggerFire: () => {
         if (this.navalScene && this.gameState === 'playing') this.navalScene.firePlayerMain();

@@ -5,6 +5,7 @@ import * as SkeletonUtils from 'three/examples/jsm/utils/SkeletonUtils.js';
 export type ModelKey =
   | 'huascar'
   | 'esmeralda'
+  | 'cochrane'
   | 'soldier_chile'
   | 'soldier_peru'
   | 'rifle_comblain'
@@ -15,6 +16,7 @@ export type ModelKey =
 const MODEL_FILES: Record<ModelKey, string> = {
   huascar: 'models/huascar.glb',
   esmeralda: 'models/esmeralda.glb',
+  cochrane: 'models/cochrane.glb',
   soldier_chile: 'models/soldier_chile.glb',
   soldier_peru: 'models/soldier_peru.glb',
   rifle_comblain: 'models/rifle_comblain.glb',

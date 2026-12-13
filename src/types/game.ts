@@ -1,9 +1,10 @@
-export type BattleId = 'iquique' | 'arica';
+export type BattleId = 'iquique' | 'angamos' | 'arica';
 export type Faction = 'chile' | 'peru';
 export type GameState =
   | 'loading'
   | 'menu'
   | 'dossier'
+  | 'gallery'
   | 'cutscene'
   | 'playing'
   | 'paused'
@@ -13,6 +14,23 @@ export type GameState =
 export type SquadOrder = 'follow' | 'advance' | 'hold' | 'charge';
 export type CameraPerspective = '1p' | '3p';
 export type QualityPreset = 'low' | 'medium' | 'high';
+
+export interface MinimapShip {
+  name: string;
+  faction: Faction;
+  x: number;
+  z: number;
+  headingDeg: number;
+  isPlayer: boolean;
+  sunk: boolean;
+}
+
+export interface MinimapSoldier {
+  x: number;
+  z: number;
+  faction: Faction;
+  isPlayerSquad: boolean;
+}
 
 export interface ShipDamageState {
   name: string;
@@ -33,8 +51,10 @@ export interface ShipDamageState {
 }
 
 export interface NavalHudState {
+  battle: 'iquique' | 'angamos';
   playerShip: ShipDamageState;
   enemyShip: ShipDamageState;
+  allShips: MinimapShip[];
   distanceMeters: number;
   bearingDeg: number;
   ramReady: boolean;
@@ -42,6 +62,8 @@ export interface NavalHudState {
   canDamageControl: boolean;
   cameraMode: 'tactical' | 'bridge';
   statusBanner: string;
+  eventFeed: string[];
+  minimapVisible: boolean;
 }
 
 export interface FortSectorState {
@@ -51,6 +73,8 @@ export interface FortSectorState {
   captureProgress: number; // 0 (peru) .. 1 (chile)
   bearingDeg: number;
   distanceMeters: number;
+  x: number;
+  z: number;
 }
 
 export interface LandHudState {
@@ -69,9 +93,15 @@ export interface LandHudState {
   allyTickets: number;
   enemyTickets: number;
   headingDeg: number;
+  playerX: number;
+  playerZ: number;
   forts: FortSectorState[];
+  soldiers: MinimapSoldier[];
+  polvorines: { x: number; z: number; detonated: boolean }[];
   interactPrompt: string;
   suppression: number; // 0..1
+  eventFeed: string[];
+  minimapVisible: boolean;
 }
 
 export interface BattleStats {

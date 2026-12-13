@@ -51,12 +51,6 @@ export class AISoldier implements SoldierTarget {
     this.root.rotation.y = yaw;
     scene.add(this.root);
 
-    const socket = loaded.scene.getObjectByName('WeaponSocket');
-    if (socket) {
-      const rifle = assets.cloneStatic(faction === 'chile' ? 'rifle_comblain' : 'rifle_chassepot');
-      socket.add(rifle.scene);
-    }
-
     this.mixer = new THREE.AnimationMixer(loaded.scene);
     this.mixerRoot = loaded.scene;
     this.scene = scene;

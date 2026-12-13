@@ -64,6 +64,7 @@ export class PlayerController {
   private onBayonetCb: (origin: THREE.Vector3, dir: THREE.Vector3) => void;
   private onInteractCb: () => void;
   private onOrderCb: (order: SquadOrder) => void;
+  private onToggleMinimapCb?: () => void;
 
   private listeners: [EventTarget, string, EventListenerOrEventListenerObject][] = [];
 
@@ -82,6 +83,7 @@ export class PlayerController {
       onBayonet: (origin: THREE.Vector3, dir: THREE.Vector3) => void;
       onInteract: () => void;
       onOrder: (order: SquadOrder) => void;
+      onToggleMinimap?: () => void;
     }
   ) {
     this.faction = faction;
@@ -95,6 +97,7 @@ export class PlayerController {
     this.onBayonetCb = callbacks.onBayonet;
     this.onInteractCb = callbacks.onInteract;
     this.onOrderCb = callbacks.onOrder;
+    this.onToggleMinimapCb = callbacks.onToggleMinimap;
 
     // 1st-person rifle viewmodel attached to camera
     const rifleKey = faction === 'chile' ? 'rifle_comblain' : 'rifle_chassepot';
@@ -124,11 +127,6 @@ export class PlayerController {
     this.tpRoot.position.copy(this.position);
     this.tpRoot.visible = false;
     scene.add(this.tpRoot);
-
-    const tpSocket = this.tpSoldier.getObjectByName('WeaponSocket');
-    if (tpSocket) {
-      tpSocket.add(assets.cloneStatic(rifleKey).scene);
-    }
 
     this.tpMixer = new THREE.AnimationMixer(this.tpSoldier);
     for (const clip of tpLoaded.animations) {
@@ -187,6 +185,8 @@ export class PlayerController {
 
       if (e.code === 'KeyV') {
         this.togglePerspective();
+      } else if (e.code === 'KeyM') {
+        this.onToggleMinimapCb?.();
       } else if (e.code === 'KeyC' || e.code === 'ControlLeft') {
         this.isCrouching = !this.isCrouching;
       } else if (e.code === 'KeyR') {
