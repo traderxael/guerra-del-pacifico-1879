@@ -38,7 +38,6 @@ export class LandScene implements ActiveScene {
 
   private allyTickets = 36;
   private enemyTickets = 36;
-  private battleStartTime = 0;
   private battleDuration = 0;
   private playerRespawnTimer = 0;
   private ended = false;
@@ -235,16 +234,32 @@ export class LandScene implements ActiveScene {
     return [this.playerTargetProxy, ...this.aiSoldiers];
   }
 
-  private getObjectiveForFaction(faction: Faction): THREE.Vector3 {
+  private getObjectiveForFaction(faction: Faction, targets: SoldierTarget[]): THREE.Vector3 {
     const forts = this.terrain.forts;
     if (faction === 'chile') {
       // Attack Ciudadela or Fuerte del Este first, then Batería del Morro
       const uncapturedOuter = forts.slice(0, 2).find((f) => f.owner !== 'chile');
       return (uncapturedOuter ?? forts[2]).position;
     }
-    // Peru defends front-most threatened fort
-    const contested = forts.find((f) => f.owner === 'peru');
-    return (contested ?? forts[2]).position;
+    // Peru defends whichever of its forts is most threatened. Taking the first
+    // peru-owned fort always returned the Ciudadela, even once the fight had
+    // moved on to the Fuerte del Este or the Batería del Morro.
+    let best = forts.find((f) => f.owner === 'peru') ?? forts[2];
+    let bestDist = Infinity;
+    for (const f of forts) {
+      if (f.owner !== 'peru') continue;
+      let nearest = Infinity;
+      for (const t of targets) {
+        if (!t.alive || t.faction === 'peru') continue;
+        const d = t.position.distanceTo(f.position);
+        if (d < nearest) nearest = d;
+      }
+      if (nearest < bestDist) {
+        bestDist = nearest;
+        best = f;
+      }
+    }
+    return best.position;
   }
 
   public startIntroCinematic(onGameplayStart: () => void): void {
@@ -363,7 +378,7 @@ export class LandScene implements ActiveScene {
         },
       ],
       onComplete: () => {
-        this.battleStartTime = performance.now();
+        this.battleDuration = 0;
         this.camera.fov = 68;
         this.camera.updateProjectionMatrix();
         onGameplayStart();
@@ -478,7 +493,7 @@ export class LandScene implements ActiveScene {
 
     // Gradually clear morning camanchaca as sun rises during battle
     if (!isCutscene && !this.ended) {
-      this.battleDuration = (performance.now() - this.battleStartTime) * 0.001;
+      this.battleDuration += dt;
       const sunProgress = Math.min(1, this.battleDuration / 240);
       this.camanchacaFog.density = THREE.MathUtils.lerp(0.0085, 0.0046, sunProgress);
       this.sunLight.intensity = THREE.MathUtils.lerp(2.35, 3.05, sunProgress);
@@ -527,9 +542,9 @@ export class LandScene implements ActiveScene {
 
     // Update AI soldiers & reinforcements
     const targets = this.getAllTargets();
-    const allyObj = this.getObjectiveForFaction(this.playerFaction);
+    const allyObj = this.getObjectiveForFaction(this.playerFaction, targets);
     const enemyFaction: Faction = this.playerFaction === 'chile' ? 'peru' : 'chile';
-    const enemyObj = this.getObjectiveForFaction(enemyFaction);
+    const enemyObj = this.getObjectiveForFaction(enemyFaction, targets);
 
     for (let i = 0; i < this.aiSoldiers.length; i++) {
       const s = this.aiSoldiers[i];
@@ -640,5 +655,9 @@ export class LandScene implements ActiveScene {
     this.combat.dispose();
     this.vfx.dispose();
     this.terrain.dispose();
+    this.sunLight.dispose();
+    for (const s of this.aiSoldiers) {
+      s.dispose();
+    }
   }
 }

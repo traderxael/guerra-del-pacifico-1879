@@ -17,6 +17,8 @@ export class AISoldier implements SoldierTarget {
   public health = 100;
 
   private mixer: THREE.AnimationMixer;
+  private mixerRoot: THREE.Object3D;
+  private scene: THREE.Scene;
   private actions: Record<string, THREE.AnimationAction> = {};
   private currentClip = '';
   private yaw = 0;
@@ -49,6 +51,8 @@ export class AISoldier implements SoldierTarget {
     scene.add(this.root);
 
     this.mixer = new THREE.AnimationMixer(loaded.scene);
+    this.mixerRoot = loaded.scene;
+    this.scene = scene;
     for (const clip of loaded.animations) {
       const act = this.mixer.clipAction(clip);
       if (clip.name === 'Fire' || clip.name === 'Reload' || clip.name === 'Death') {
@@ -247,6 +251,19 @@ export class AISoldier implements SoldierTarget {
     }
 
     return { diedLongAgo: false };
+  }
+
+  public dispose(): void {
+    this.mixer.stopAllAction();
+    this.mixer.uncacheRoot(this.mixerRoot);
+    this.root.traverse((obj) => {
+      const skinned = obj as THREE.SkinnedMesh;
+      if (skinned.isSkinnedMesh) {
+        skinned.skeleton.dispose();
+      }
+    });
+    // Geometry and materials are shared with the AssetManager cache: never dispose them here.
+    this.scene.remove(this.root);
   }
 }
 

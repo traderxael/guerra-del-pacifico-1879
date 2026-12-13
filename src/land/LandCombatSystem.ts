@@ -4,6 +4,8 @@ import { VfxSystem } from '../core/VfxSystem';
 import { Faction } from '../types/game';
 import { MorroTerrain } from './MorroTerrain';
 
+const HIT_RADIUS_SQ = 0.24;
+
 export interface SoldierTarget {
   id: string;
   faction: Faction;
@@ -118,31 +120,42 @@ export class LandCombatSystem {
       }
 
       // 2. Check soldier hits
-      let hitTarget = false;
+      // A bullet travels up to ~17 m per step (340 m/s at dt 0.05), so the
+      // whole segment has to be swept: testing only the end point let most
+      // shots pass straight through a soldier.
+      let hitTarget: SoldierTarget | null = null;
+      let hitT = Infinity;
       for (const t of targets) {
         if (!t.alive || t.faction === b.shooterFaction) continue;
         const height = t.isCrouching ? 1.15 : 1.74;
-        const dx = nextPos.x - t.position.x;
-        const dz = nextPos.z - t.position.z;
-        const horizDistSq = dx * dx + dz * dz;
-        if (horizDistSq <= 0.24 && nextPos.y >= t.position.y - 0.1 && nextPos.y <= t.position.y + height) {
-          const isHead = nextPos.y >= t.position.y + height - 0.26;
-          const dmg = isHead ? b.damage * 2.0 : b.damage;
-          const wasAlive = t.alive;
-          t.takeDamage(dmg, isHead);
-          if (b.fromPlayer) {
-            this.playerHits += 1;
-            if (wasAlive && !t.alive) this.playerKills += 1;
-          }
-          hitTarget = true;
-          break;
+        const enter = this.segmentEnterT(
+          b.pos,
+          nextPos,
+          t.position.x,
+          t.position.z,
+          t.position.y - 0.1,
+          t.position.y + height
+        );
+        if (enter !== null && enter < hitT) {
+          hitT = enter;
+          hitTarget = t;
         }
       }
 
       if (hitTarget) {
+        const height = hitTarget.isCrouching ? 1.15 : 1.74;
+        const impact = b.pos.clone().lerp(nextPos, hitT);
+        const isHead = impact.y >= hitTarget.position.y + height - 0.26;
+        const dmg = isHead ? b.damage * 2.0 : b.damage;
+        const wasAlive = hitTarget.alive;
+        hitTarget.takeDamage(dmg, isHead);
+        if (b.fromPlayer) {
+          this.playerHits += 1;
+          if (wasAlive && !hitTarget.alive) this.playerKills += 1;
+        }
         if (b.isCannonShell) {
-          vfx.spawnPolvorinExplosion(nextPos);
-          audio.playExplosion('dirt', nextPos.distanceTo(listenerPos));
+          vfx.spawnPolvorinExplosion(impact);
+          audio.playExplosion('dirt', impact.distanceTo(listenerPos));
         }
         this.remove(i);
         continue;
@@ -178,6 +191,46 @@ export class LandCombatSystem {
       b.pos.copy(nextPos);
       b.mesh.position.copy(nextPos);
     }
+  }
+
+  private segmentEnterT(
+    from: THREE.Vector3,
+    to: THREE.Vector3,
+    cx: number,
+    cz: number,
+    yMin: number,
+    yMax: number
+  ): number | null {
+    const dx = to.x - from.x;
+    const dz = to.z - from.z;
+    const fx = from.x - cx;
+    const fz = from.z - cz;
+    const a = dx * dx + dz * dz;
+    const c = fx * fx + fz * fz - HIT_RADIUS_SQ;
+
+    let t0 = 0;
+    let t1 = 1;
+    if (a < 1e-10) {
+      if (c > 0) return null;
+    } else {
+      const b = 2 * (fx * dx + fz * dz);
+      const disc = b * b - 4 * a * c;
+      if (disc < 0) return null;
+      const sq = Math.sqrt(disc);
+      t0 = Math.max(0, (-b - sq) / (2 * a));
+      t1 = Math.min(1, (-b + sq) / (2 * a));
+      if (t0 > t1) return null;
+    }
+
+    const yA = from.y + (to.y - from.y) * t0;
+    const yB = from.y + (to.y - from.y) * t1;
+    if ((yA < yMin && yB < yMin) || (yA > yMax && yB > yMax)) return null;
+    if (yA >= yMin && yA <= yMax) return t0;
+
+    const dy = yB - yA;
+    if (Math.abs(dy) < 1e-10) return t0;
+    const boundary = yA < yMin ? yMin : yMax;
+    return t0 + ((t1 - t0) * (boundary - yA)) / dy;
   }
 
   private remove(idx: number): void {

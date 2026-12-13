@@ -305,9 +305,14 @@ export class ShipController {
   ): { ricochet: boolean; damageDealt: number } {
     const fwd = this.getForward();
     const right = this.getRight();
-    const hitVec = impactPos.clone().sub(this.root.position).setY(0).normalize();
-    const sideDot = Math.abs(hitVec.dot(right));
-    const bowDot = Math.abs(hitVec.dot(fwd));
+    const hitOffset = impactPos.clone().sub(this.root.position).setY(0);
+    // An impact straight above or below the hull centre leaves a zero
+    // horizontal offset, which normalized to zero and made every dot product
+    // 0, i.e. an automatic ricochet. Treat it as a square hit instead.
+    const degenerate = hitOffset.lengthSq() < 1e-6;
+    const hitVec = hitOffset.normalize();
+    const sideDot = degenerate ? 1 : Math.abs(hitVec.dot(right));
+    const bowDot = degenerate ? 1 : Math.abs(hitVec.dot(fwd));
     const incidenceCos = Math.max(Math.abs(incomingDir.dot(right)) * sideDot, Math.abs(incomingDir.dot(fwd)) * bowDot);
 
     const isRicochet = this.cfg.armorStrength > 0.5 && caliber !== 'heavy300' && incidenceCos < 0.72;
