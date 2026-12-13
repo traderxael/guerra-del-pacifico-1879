@@ -7,6 +7,7 @@ import { VfxSystem } from '../core/VfxSystem';
 import { HISTORICAL_OUTCOMES } from '../data/historicalData';
 import { BattleStats, Faction, NavalHudState, QualityPreset } from '../types/game';
 import { NavalAI } from './NavalAI';
+import { computeAssistWeight, computeLeadPoint } from './AimAssist';
 import { NavalBallistics } from './NavalBallistics';
 import { OceanSurface } from './OceanShader';
 import {
@@ -27,6 +28,8 @@ export interface NavalSceneCallbacks {
 // so the reticle can point at the horizon without dragging the camera down.
 const CAM_ORBIT_ELEVATION = 0.2;
 const MAX_AIM_RANGE = 750;
+// The turret must be within this of the aim point before a buffered shot fires.
+const TURRET_ALIGN_RAD = 0.026;
 
 export class NavalScene implements ActiveScene {
   public readonly scene = new THREE.Scene();
@@ -68,6 +71,9 @@ export class NavalScene implements ActiveScene {
   private aimHitPoint = new THREE.Vector3();
   private scratchDir = new THREE.Vector3();
   private scratchLook = new THREE.Vector3();
+  private leadPoint = new THREE.Vector3();
+  private assistScratch = new THREE.Vector3();
+  private fireBufferTimer = 0;
   private aimRing: THREE.Mesh;
   private sunLight: THREE.DirectionalLight;
 
@@ -294,6 +300,18 @@ export class NavalScene implements ActiveScene {
   }
 
   public firePlayerMain(): void {
+    if (this.playerShip.state.reloadMain < 1) {
+      this.setBanner(`RECARGANDO ${Math.round(this.playerShip.state.reloadMain * 100)}%`);
+      this.audio.playReloadClick('open');
+      return;
+    }
+    // La torreta gira a 22°/s: si el jugador hace clic con la torreta todavía
+    // lejos del punto, la orden queda guardada y se dispara al alinearse.
+    if (this.playerShip.turretAimErrorRad > TURRET_ALIGN_RAD) {
+      this.fireBufferTimer = 1.5;
+      return;
+    }
+    this.fireBufferTimer = 0;
     const salvo = this.playerShip.fireMainBattery(this.aimWorldPoint, this.vfx, this.audio);
     if (salvo.length > 0) {
       this.ballistics.spawnSalvo(salvo, true);
@@ -744,6 +762,27 @@ export class NavalScene implements ActiveScene {
     }
     this.aimRing.position.set(this.aimWorldPoint.x, 0.45, this.aimWorldPoint.z);
     this.aimRing.visible = true;
+
+    if (!this.enemyShip.sunk) {
+      computeLeadPoint(
+        this.playerShip.root.position,
+        this.enemyShip.root.position,
+        this.enemyShip.velocity,
+        this.playerShip.mainProjectileSpeed,
+        this.leadPoint
+      );
+      // Apuntar al centro del casco, no a la linea de flotacion.
+      this.leadPoint.y = this.enemyShip.root.position.y + 2.0;
+      const weight = computeAssistWeight(
+        this.camera,
+        this.leadPoint,
+        this.enemyShip.root.position,
+        this.enemyShip.cfg.length * 0.5,
+        this.assistScratch
+      );
+      this.aimWorldPoint.lerp(this.leadPoint, weight);
+    }
+
     this.playerShip.aimTurretAtWorldPoint(this.aimWorldPoint);
   }
 
@@ -820,7 +859,12 @@ export class NavalScene implements ActiveScene {
 
       this.updateAim();
 
-      if (this.fireHeld && this.playerShip.state.reloadMain >= 1) {
+      if (this.fireBufferTimer > 0) {
+        this.fireBufferTimer = Math.max(0, this.fireBufferTimer - dt);
+        if (this.playerShip.state.reloadMain >= 1 && this.playerShip.turretAimErrorRad <= TURRET_ALIGN_RAD) {
+          this.firePlayerMain();
+        }
+      } else if (this.fireHeld && this.playerShip.state.reloadMain >= 1) {
         this.firePlayerMain();
       }
 

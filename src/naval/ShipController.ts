@@ -201,6 +201,20 @@ export class ShipController {
     this.targetTurretYaw = desiredYaw;
   }
 
+  /** Muzzle velocity of the main battery, used to compute the lead. */
+  public get mainProjectileSpeed(): number {
+    return this.cfg.hasTurret ? 148 : 132;
+  }
+
+  /** How far the turret still has to traverse to reach its target, in radians. */
+  public get turretAimErrorRad(): number {
+    if (!this.cfg.hasTurret) return 0;
+    let diff = this.targetTurretYaw - this.currentTurretYaw;
+    while (diff > Math.PI) diff -= Math.PI * 2;
+    while (diff < -Math.PI) diff += Math.PI * 2;
+    return Math.abs(diff);
+  }
+
   /**
    * Low-arc elevation for a target `deltaY` above the muzzle. The old formula
    * assumed the shot started at sea level, but the muzzles sit 2.5-3.8 m up, so
