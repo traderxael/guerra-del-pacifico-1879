@@ -9,6 +9,14 @@ Inspirado en simuladores históricos del siglo XIX como *War of Rights*, *Holdfa
 
 ---
 
+## Jugar ahora
+
+[![CI & GitHub Pages](https://github.com/traderxael/guerra-del-pacifico-1879/actions/workflows/ci.yml/badge.svg)](https://github.com/traderxael/guerra-del-pacifico-1879/actions/workflows/ci.yml)
+
+**▶ [Jugar en el navegador](https://traderxael.github.io/guerra-del-pacifico-1879/)** — no requiere instalación.
+
+---
+
 ## Capturas del Juego
 
 | Menú Principal & Diorama Naval 3D | Cinemática de Apertura — Iquique 1879 |
