@@ -7,6 +7,7 @@ import { VfxSystem } from '../core/VfxSystem';
 import { HISTORICAL_OUTCOMES } from '../data/historicalData';
 import { BattleStats, Faction, NavalHudState, QualityPreset } from '../types/game';
 import { NavalAI } from './NavalAI';
+import { computeAssistWeight, computeLeadPoint } from './AimAssist';
 import { NavalBallistics } from './NavalBallistics';
 import { OceanSurface } from './OceanShader';
 import {
@@ -22,6 +23,15 @@ export interface NavalSceneCallbacks {
   onHudUpdate: (hud: NavalHudState) => void;
   onBattleEnd: (stats: BattleStats) => void;
 }
+
+// Orbit elevation of the third-person camera. Kept separate from the aim pitch
+// so the reticle can point at the horizon without dragging the camera down.
+const CAM_ORBIT_ELEVATION = 0.2;
+const MAX_AIM_RANGE = 750;
+// The turret must be within this of the aim point before a buffered shot fires.
+const TURRET_ALIGN_RAD = 0.026;
+// Half-angle tolerance of the Esmeralda's broadside around the beam normal.
+const BROADSIDE_CONE_RAD = THREE.MathUtils.degToRad(35);
 
 export class NavalScene implements ActiveScene {
   public readonly scene = new THREE.Scene();
@@ -46,17 +56,29 @@ export class NavalScene implements ActiveScene {
   private callbacks: NavalSceneCallbacks;
 
   private keys = new Set<string>();
-  private camYaw = 0.55;
-  private camPitch = 0.24;
+  // Yaw relative to the ship's heading, so the camera turns with the ship.
+  private camYawRel = 0.55;
+  // Aim elevation, independent from the orbit elevation so the reticle can
+  // reach the horizon while the camera stays above the ship.
+  private aimPitch = 0.06;
   private camDist = 94;
   private cameraMode: 'tactical' | 'bridge' = 'tactical';
-  private isDragging = false;
+  private pointerLocked = false;
+  private aimingDown = false;
+  private fireHeld = false;
   private mouseNDC = new THREE.Vector2(0, 0);
   private aimWorldPoint = new THREE.Vector3();
   private aimRaycaster = new THREE.Raycaster();
   private seaPlane = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
   private aimHitPoint = new THREE.Vector3();
+  private scratchDir = new THREE.Vector3();
+  private scratchLook = new THREE.Vector3();
+  private leadPoint = new THREE.Vector3();
+  private assistScratch = new THREE.Vector3();
+  private fireBufferTimer = 0;
   private aimRing: THREE.Mesh;
+  private arcGroup = new THREE.Group();
+  private arcMat: THREE.MeshBasicMaterial;
   private sunLight: THREE.DirectionalLight;
 
   private battleDuration = 0;
@@ -67,6 +89,8 @@ export class NavalScene implements ActiveScene {
   private statusBannerTimer = 0;
   private eventFeed: string[] = [];
   public minimapVisible = true;
+  private hitMarkerKind: 'hit' | 'ricochet' = 'hit';
+  private hitMarkerSeq = 0;
 
   private disposables: { dispose(): void }[] = [];
   private listeners: [EventTarget, string, EventListenerOrEventListenerObject][] = [];
@@ -136,7 +160,8 @@ export class NavalScene implements ActiveScene {
       this.pushEvent('Punta Angamos — ¡División blindada chilena cierra el horizonte!');
     }
 
-    this.camYaw = this.playerShip.root.rotation.y + 0.55;
+    // Orient camera behind/beside player ship
+    this.camYawRel = 0.55;
 
     const ringGeo = new THREE.RingGeometry(4.2, 5.2, 32);
     ringGeo.rotateX(-Math.PI * 0.5);
@@ -145,9 +170,32 @@ export class NavalScene implements ActiveScene {
     this.scene.add(this.aimRing);
     this.disposables.push(ringGeo, ringMat);
 
+    // Arco de tiro de la Esmeralda: dos bandas de ±35° sobre cada banda, a la
+    // distancia del enemigo. Solo el borde, para no tapar el mar.
+    this.arcMat = new THREE.MeshBasicMaterial({
+      color: 0x66ff88,
+      transparent: true,
+      opacity: 0.55,
+      side: THREE.DoubleSide,
+      depthWrite: false,
+    });
+    for (const start of [-BROADSIDE_CONE_RAD, Math.PI - BROADSIDE_CONE_RAD]) {
+      const arcGeo = new THREE.RingGeometry(0.955, 1, 32, 1, start, BROADSIDE_CONE_RAD * 2);
+      arcGeo.rotateX(-Math.PI / 2);
+      this.arcGroup.add(new THREE.Mesh(arcGeo, this.arcMat));
+      this.disposables.push(arcGeo);
+    }
+    this.disposables.push(this.arcMat);
+    this.arcGroup.visible = false;
+    this.scene.add(this.arcGroup);
+
     this.vfx = new VfxSystem(this.scene);
     this.vfx.setWind(new THREE.Vector3(3.2, 0.45, -1.6));
     this.ballistics = new NavalBallistics(this.scene);
+    this.ballistics.onPlayerHit = (ricochet) => {
+      this.hitMarkerKind = ricochet ? 'ricochet' : 'hit';
+      this.hitMarkerSeq += 1;
+    };
 
     this.bindInputs();
     this.audio.startAmbience('ocean');
@@ -196,10 +244,13 @@ export class NavalScene implements ActiveScene {
       const e = ev as KeyboardEvent;
       this.keys.add(e.code);
       if (this.cinematics.isPlaying() || this.ended) return;
+      // El auto-repeat del sistema volvería a sumar un paso de telégrafo por
+      // cada evento repetido: mantener W pulsada saturaba a 3 en dos eventos.
+      if (e.repeat) return;
 
       if (e.code === 'KeyW') this.playerShip.adjustTelegraph(1);
       if (e.code === 'KeyS') this.playerShip.adjustTelegraph(-1);
-      if (e.code === 'KeyC') {
+      if (e.code === 'KeyC' || e.code === 'KeyV') {
         this.cameraMode = this.cameraMode === 'tactical' ? 'bridge' : 'tactical';
       }
       if (e.code === 'KeyM') {
@@ -224,31 +275,44 @@ export class NavalScene implements ActiveScene {
       this.keys.delete((ev as KeyboardEvent).code);
     });
 
+    // Sin esto, perder el foco con A pulsada deja el barco girando: el keyup
+    // nunca llega y la tecla queda en el Set para siempre.
+    this.addEv(window, 'blur', () => this.keys.clear());
+    this.addEv(document, 'pointerlockchange', () => {
+      this.pointerLocked = document.pointerLockElement === document.getElementById('game-canvas');
+      this.keys.clear();
+    });
+
     const canvas = document.getElementById('game-canvas')!;
     this.addEv(canvas, 'mousedown', (ev) => {
       const e = ev as MouseEvent;
       if (this.cinematics.isPlaying() || this.ended) return;
-      if (e.button === 2) {
-        this.isDragging = true;
+      if (!this.pointerLocked) {
+        // Headless rejects the request; the click still has to work.
+        try {
+          const pending = canvas.requestPointerLock() as unknown as Promise<void> | undefined;
+          if (pending && typeof pending.catch === 'function') pending.catch(() => {});
+        } catch {
+          // pointer lock no disponible
+        }
       }
       if (e.button === 0) {
+        this.fireHeld = true;
         this.firePlayerMain();
       }
+      if (e.button === 2) this.aimingDown = true;
     });
 
     this.addEv(window, 'mouseup', (ev) => {
       const e = ev as MouseEvent;
-      if (e.button === 2) this.isDragging = false;
+      if (e.button === 0) this.fireHeld = false;
+      if (e.button === 2) this.aimingDown = false;
     });
 
     this.addEv(window, 'mousemove', (ev) => {
       const e = ev as MouseEvent;
-      this.mouseNDC.x = (e.clientX / window.innerWidth) * 2 - 1;
-      this.mouseNDC.y = -(e.clientY / window.innerHeight) * 2 + 1;
-      if (this.isDragging || e.buttons === 2 || e.buttons === 4) {
-        this.camYaw -= e.movementX * 0.0055;
-        this.camPitch = THREE.MathUtils.clamp(this.camPitch + e.movementY * 0.004, 0.04, 0.72);
-      }
+      this.camYawRel -= e.movementX * 0.0055;
+      this.aimPitch = THREE.MathUtils.clamp(this.aimPitch + e.movementY * 0.004, -0.1, 0.55);
     });
 
     this.addEv(canvas, 'contextmenu', (ev) => ev.preventDefault());
@@ -265,7 +329,35 @@ export class NavalScene implements ActiveScene {
   }
 
   public firePlayerMain(): void {
-    const salvo = this.playerShip.fireMainBattery(this.aimWorldPoint, this.vfx, this.audio);
+    if (this.playerShip.state.reloadMain < 1) {
+      this.setBanner(`RECARGANDO ${Math.round(this.playerShip.state.reloadMain * 100)}%`);
+      this.audio.playReloadClick('open');
+      return;
+    }
+    // La torreta gira a 22°/s: si el jugador hace clic con la torreta todavía
+    // lejos del punto, la orden queda guardada y se dispara al alinearse.
+    if (this.playerShip.turretAimErrorRad > TURRET_ALIGN_RAD) {
+      this.fireBufferTimer = 1.5;
+      return;
+    }
+    this.fireBufferTimer = 0;
+    if (!this.playerShip.cfg.hasTurret) {
+      const err = this.playerShip.broadsideArcErrorRad(this.aimWorldPoint);
+      if (err > BROADSIDE_CONE_RAD) {
+        // El arco en el agua queda fuera de pantalla cuando el enemigo no está
+        // de través, así que el banner dice cuánto y hacia dónde girar.
+        const local = this.playerShip.root.worldToLocal(this.aimWorldPoint.clone());
+        const enemySide = local.x >= 0 ? 'ESTRIBOR' : 'BABOR';
+        const turnTo = local.x >= 0 ? 'BABOR' : 'ESTRIBOR';
+        const needed = Math.round(THREE.MathUtils.radToDeg(err - BROADSIDE_CONE_RAD));
+        this.setBanner(`FUERA DEL ARCO DE ${enemySide} — GIRÁ ${needed}° A ${turnTo}`);
+        return;
+      }
+    }
+    const salvo = this.playerShip.fireMainBattery(this.aimWorldPoint, this.vfx, this.audio, {
+      coneRad: BROADSIDE_CONE_RAD,
+      spreadScale: this.aimingDown ? 0.6 : 1,
+    });
     if (salvo.length > 0) {
       this.ballistics.spawnSalvo(salvo, true);
     }
@@ -650,18 +742,112 @@ export class NavalScene implements ActiveScene {
     });
   }
 
+  private getAimYaw(): number {
+    return this.playerShip.root.rotation.y + this.camYawRel;
+  }
+
+  private getAimDirection(out: THREE.Vector3): THREE.Vector3 {
+    const yaw = this.getAimYaw();
+    return out.set(
+      -Math.sin(yaw) * Math.cos(this.aimPitch),
+      -Math.sin(this.aimPitch),
+      -Math.cos(yaw) * Math.cos(this.aimPitch)
+    );
+  }
+
   private getDesiredTacticalCamPos(): THREE.Vector3 {
     const target = this.playerShip.root.position;
     if (this.cameraMode === 'bridge') {
       const fwd = this.playerShip.getForward();
       return target.clone().add(new THREE.Vector3(0, 6.2, 0)).addScaledVector(fwd, -12);
     }
+    const yaw = this.getAimYaw();
     const offset = new THREE.Vector3(
-      Math.sin(this.camYaw) * Math.cos(this.camPitch) * this.camDist,
-      Math.sin(this.camPitch) * this.camDist + 4.5,
-      Math.cos(this.camYaw) * Math.cos(this.camPitch) * this.camDist
+      Math.sin(yaw) * Math.cos(CAM_ORBIT_ELEVATION) * this.camDist,
+      Math.sin(CAM_ORBIT_ELEVATION) * this.camDist + 4.5,
+      Math.cos(yaw) * Math.cos(CAM_ORBIT_ELEVATION) * this.camDist
     );
     return target.clone().add(offset);
+  }
+
+  private updateCamera(dt: number): void {
+    const desired = this.getDesiredTacticalCamPos();
+    this.camera.position.lerp(desired, Math.min(1, dt * 6));
+    // The camera looks along the aim direction instead of at the ship, so the
+    // reticle at the screen centre is what the guns point at.
+    this.getAimDirection(this.scratchDir);
+    this.scratchLook.copy(this.camera.position).addScaledVector(this.scratchDir, 300);
+    this.camera.lookAt(this.scratchLook);
+
+    const targetFov = this.aimingDown ? 34 : 50;
+    if (Math.abs(this.camera.fov - targetFov) > 0.05) {
+      this.camera.fov = THREE.MathUtils.lerp(this.camera.fov, targetFov, Math.min(1, dt * 10));
+      this.camera.updateProjectionMatrix();
+    }
+  }
+
+  private updateAim(): void {
+    this.aimRaycaster.setFromCamera(this.mouseNDC, this.camera);
+    if (this.aimRaycaster.ray.intersectPlane(this.seaPlane, this.aimHitPoint)) {
+      const offset = this.aimHitPoint.sub(this.playerShip.root.position);
+      if (offset.length() > MAX_AIM_RANGE) offset.setLength(MAX_AIM_RANGE);
+      this.aimWorldPoint.copy(this.playerShip.root.position).add(offset);
+    } else {
+      // Looking above the horizon: project the horizontal direction and pin the
+      // point at maximum range. Falling back to the enemy here would be auto-aim.
+      const d = this.aimRaycaster.ray.direction;
+      const horiz = Math.hypot(d.x, d.z);
+      if (horiz > 1e-4) {
+        this.aimWorldPoint.set(
+          this.playerShip.root.position.x + (d.x / horiz) * MAX_AIM_RANGE,
+          0,
+          this.playerShip.root.position.z + (d.z / horiz) * MAX_AIM_RANGE
+        );
+      }
+    }
+    this.aimRing.position.set(this.aimWorldPoint.x, 0.45, this.aimWorldPoint.z);
+    this.aimRing.visible = true;
+
+    if (!this.enemyShip.sunk) {
+      computeLeadPoint(
+        this.playerShip.root.position,
+        this.enemyShip.root.position,
+        this.enemyShip.velocity,
+        this.playerShip.mainProjectileSpeed,
+        this.leadPoint
+      );
+      // Apuntar al centro del casco, no a la linea de flotacion.
+      this.leadPoint.y = this.enemyShip.root.position.y + 2.0;
+      const weight = computeAssistWeight(
+        this.camera,
+        this.leadPoint,
+        this.enemyShip.root.position,
+        this.enemyShip.cfg.length * 0.5,
+        this.assistScratch
+      );
+      this.aimWorldPoint.lerp(this.leadPoint, weight);
+    }
+
+    this.playerShip.aimTurretAtWorldPoint(this.aimWorldPoint);
+  }
+
+  private updateArc(): void {
+    if (this.playerShip.cfg.hasTurret || this.cinematics.isPlaying() || this.ended) {
+      this.arcGroup.visible = false;
+      return;
+    }
+    // El arco se dibuja a la distancia del enemigo, para que se vea si queda
+    // dentro o fuera de la ventana de tiro.
+    const dist = this.playerShip.root.position.distanceTo(this.enemyShip.root.position);
+    const radius = THREE.MathUtils.clamp(dist, 60, 600);
+    this.arcGroup.visible = true;
+    this.arcGroup.position.set(this.playerShip.root.position.x, 0.45, this.playerShip.root.position.z);
+    this.arcGroup.rotation.y = this.playerShip.root.rotation.y;
+    this.arcGroup.scale.set(radius, 1, radius);
+
+    const outside = this.playerShip.broadsideArcErrorRad(this.aimWorldPoint) > BROADSIDE_CONE_RAD;
+    const ready = this.playerShip.state.reloadMain >= 1;
+    this.arcMat.color.setHex(outside ? 0xff5a4a : ready ? 0x66ff88 : 0xe3be6b);
   }
 
   private checkShipRammingCollisions(): void {
@@ -722,6 +908,12 @@ export class NavalScene implements ActiveScene {
     const isCutscene = this.cinematics.isPlaying();
     const activeEnemy = this.getActiveEnemyTarget();
 
+    // La camara va primero: el rayo de punteria sale del centro de la pantalla.
+    if (!isCutscene) {
+      this.updateCamera(dt);
+    }
+
+    // Player steering & turret aiming
     if (!isCutscene && !this.ended) {
       this.battleDuration += dt;
       let steer = 0;
@@ -729,17 +921,17 @@ export class NavalScene implements ActiveScene {
       if (this.keys.has('KeyD')) steer += 1;
       this.playerShip.steerRudder(steer, dt);
 
-      this.aimRaycaster.setFromCamera(this.mouseNDC, this.camera);
-      if (this.aimRaycaster.ray.intersectPlane(this.seaPlane, this.aimHitPoint)) {
-        const offset = this.aimHitPoint.sub(this.playerShip.root.position);
-        if (offset.length() > 750) offset.setLength(750);
-        this.aimWorldPoint.copy(this.playerShip.root.position).add(offset);
-      } else {
-        this.aimWorldPoint.copy(activeEnemy.root.position);
+      this.updateAim();
+      this.updateArc();
+
+      if (this.fireBufferTimer > 0) {
+        this.fireBufferTimer = Math.max(0, this.fireBufferTimer - dt);
+        if (this.playerShip.state.reloadMain >= 1 && this.playerShip.turretAimErrorRad <= TURRET_ALIGN_RAD) {
+          this.firePlayerMain();
+        }
+      } else if (this.fireHeld && this.playerShip.state.reloadMain >= 1) {
+        this.firePlayerMain();
       }
-      this.aimRing.position.set(this.aimWorldPoint.x, 0.45, this.aimWorldPoint.z);
-      this.aimRing.visible = true;
-      this.playerShip.aimTurretAtWorldPoint(this.aimWorldPoint);
 
       // Update AI for all non-player ships
       for (const s of this.ships) {
@@ -752,6 +944,7 @@ export class NavalScene implements ActiveScene {
       }
     } else {
       this.aimRing.visible = false;
+      this.arcGroup.visible = false;
     }
 
     for (const s of this.ships) {
@@ -759,17 +952,6 @@ export class NavalScene implements ActiveScene {
     }
     this.ballistics.update(dt, elapsed, this.ships, this.playerShip, this.vfx, this.audio, this.camera.position);
     this.checkShipRammingCollisions();
-
-    if (!isCutscene) {
-      const desired = this.getDesiredTacticalCamPos();
-      this.camera.position.lerp(desired, Math.min(1, dt * 6));
-      if (this.cameraMode === 'bridge') {
-        const lookPt = this.playerShip.root.position.clone().addScaledVector(this.playerShip.getForward(), 80).add(new THREE.Vector3(0, 2, 0));
-        this.camera.lookAt(lookPt);
-      } else {
-        this.camera.lookAt(this.playerShip.root.position.clone().add(new THREE.Vector3(0, 3.2, 0)));
-      }
-    }
 
     this.vfx.update(dt, this.camera);
 
@@ -810,6 +992,9 @@ export class NavalScene implements ActiveScene {
         statusBanner: this.statusBanner,
         eventFeed: [...this.eventFeed],
         minimapVisible: this.minimapVisible,
+        hitMarker: this.hitMarkerKind,
+        hitMarkerSeq: this.hitMarkerSeq,
+        turretErrorDeg: Math.round(THREE.MathUtils.radToDeg(this.playerShip.turretAimErrorRad)),
       });
     }
   }
@@ -828,6 +1013,13 @@ export class NavalScene implements ActiveScene {
     }
     this.listeners = [];
     this.wakes.dispose();
+    if (document.pointerLockElement) {
+      try {
+        document.exitPointerLock();
+      } catch {
+        // ignore
+      }
+    }
     this.vfx.dispose();
     this.ballistics.dispose();
     this.ocean.dispose();

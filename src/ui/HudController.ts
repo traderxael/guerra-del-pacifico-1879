@@ -28,6 +28,7 @@ export class HudController {
   private lastRenderMs = 0;
   private mode: 'land' | 'naval' | null = null;
   private refs: Refs = {};
+  private lastHitSeq = 0;
 
   private shouldThrottle(): boolean {
     const now = performance.now();
@@ -41,6 +42,7 @@ export class HudController {
     this.root.innerHTML = '';
     this.mode = null;
     this.refs = {};
+    this.lastHitSeq = 0;
     this.dmgVig.style.opacity = '0';
     this.supVig.style.opacity = '0';
   }
@@ -229,6 +231,8 @@ export class HudController {
           <div class="event-item" data-ref="ev2"></div>
         </div>
 
+        <div class="crosshair" data-ref="crosshair"></div>
+        <div class="hit-marker" data-ref="hitMarker"></div>
         <div class="naval-top-bar">
           <div class="hud-panel naval-ship-card">
             <div class="meter-label"><strong style="color:var(--brass-bright);" data-ref="pName"></strong><span data-ref="pHull"></span></div>
@@ -289,6 +293,18 @@ export class HudController {
     const mainReady = p.reloadMain >= 0.99;
     const altReady = p.reloadAlt >= 0.99;
 
+    if (s.hitMarkerSeq !== this.lastHitSeq) {
+      this.lastHitSeq = s.hitMarkerSeq;
+      const marker = this.refs['hitMarker'];
+      if (marker) {
+        marker.classList.remove('pulse');
+        marker.classList.toggle('ricochet', s.hitMarker === 'ricochet');
+        // Forzar reflow para que la animación CSS se reinicie en cada impacto.
+        void marker.offsetWidth;
+        marker.classList.add('pulse');
+      }
+    }
+
     this.dmgVig.style.opacity = p.hull < 40 ? String((40 - p.hull) / 55) : '0';
     this.supVig.style.opacity = '0';
 
@@ -348,9 +364,10 @@ export class HudController {
       : p.damageControlCooldown > 0
       ? `(${Math.ceil(p.damageControlCooldown)}s)`
       : '';
+    const turretHint = s.turretErrorDeg > 2 ? ` · TORRE ${s.turretErrorDeg}°` : '';
     this.setText(
       'footer',
-      `[R] Control daños ${damageControl} · [C] Vista (${s.cameraMode === 'bridge' ? 'Puente' : 'Táctica'})`
+      `[R] Control daños ${damageControl} · [C] Vista (${s.cameraMode === 'bridge' ? 'Puente' : 'Táctica'})${turretHint}`
     );
   }
 }
