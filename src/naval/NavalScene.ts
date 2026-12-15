@@ -89,6 +89,8 @@ export class NavalScene implements ActiveScene {
   private statusBannerTimer = 0;
   private eventFeed: string[] = [];
   public minimapVisible = true;
+  private hitMarkerKind: 'hit' | 'ricochet' = 'hit';
+  private hitMarkerSeq = 0;
 
   private disposables: { dispose(): void }[] = [];
   private listeners: [EventTarget, string, EventListenerOrEventListenerObject][] = [];
@@ -190,6 +192,10 @@ export class NavalScene implements ActiveScene {
     this.vfx = new VfxSystem(this.scene);
     this.vfx.setWind(new THREE.Vector3(3.2, 0.45, -1.6));
     this.ballistics = new NavalBallistics(this.scene);
+    this.ballistics.onPlayerHit = (ricochet) => {
+      this.hitMarkerKind = ricochet ? 'ricochet' : 'hit';
+      this.hitMarkerSeq += 1;
+    };
 
     this.bindInputs();
     this.audio.startAmbience('ocean');
@@ -985,6 +991,8 @@ export class NavalScene implements ActiveScene {
         statusBanner: this.statusBanner,
         eventFeed: [...this.eventFeed],
         minimapVisible: this.minimapVisible,
+        hitMarker: this.hitMarkerKind,
+        hitMarkerSeq: this.hitMarkerSeq,
       });
     }
   }

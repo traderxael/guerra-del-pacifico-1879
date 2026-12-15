@@ -64,6 +64,8 @@ export interface NavalHudState {
   statusBanner: string;
   eventFeed: string[];
   minimapVisible: boolean;
+  hitMarker: 'hit' | 'ricochet';
+  hitMarkerSeq: number;
 }
 
 export interface FortSectorState {
