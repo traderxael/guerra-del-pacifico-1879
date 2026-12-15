@@ -30,6 +30,8 @@ const CAM_ORBIT_ELEVATION = 0.2;
 const MAX_AIM_RANGE = 750;
 // The turret must be within this of the aim point before a buffered shot fires.
 const TURRET_ALIGN_RAD = 0.026;
+// Half-angle tolerance of the Esmeralda's broadside around the beam normal.
+const BROADSIDE_CONE_RAD = THREE.MathUtils.degToRad(35);
 
 export class NavalScene implements ActiveScene {
   public readonly scene = new THREE.Scene();
@@ -75,6 +77,8 @@ export class NavalScene implements ActiveScene {
   private assistScratch = new THREE.Vector3();
   private fireBufferTimer = 0;
   private aimRing: THREE.Mesh;
+  private arcGroup = new THREE.Group();
+  private arcMat: THREE.MeshBasicMaterial;
   private sunLight: THREE.DirectionalLight;
 
   private battleDuration = 0;
@@ -163,6 +167,25 @@ export class NavalScene implements ActiveScene {
     this.aimRing = new THREE.Mesh(ringGeo, ringMat);
     this.scene.add(this.aimRing);
     this.disposables.push(ringGeo, ringMat);
+
+    // Arco de tiro de la Esmeralda: dos bandas de ±35° sobre cada banda, a la
+    // distancia del enemigo. Solo el borde, para no tapar el mar.
+    this.arcMat = new THREE.MeshBasicMaterial({
+      color: 0x66ff88,
+      transparent: true,
+      opacity: 0.55,
+      side: THREE.DoubleSide,
+      depthWrite: false,
+    });
+    for (const start of [-BROADSIDE_CONE_RAD, Math.PI - BROADSIDE_CONE_RAD]) {
+      const arcGeo = new THREE.RingGeometry(0.955, 1, 32, 1, start, BROADSIDE_CONE_RAD * 2);
+      arcGeo.rotateX(-Math.PI / 2);
+      this.arcGroup.add(new THREE.Mesh(arcGeo, this.arcMat));
+      this.disposables.push(arcGeo);
+    }
+    this.disposables.push(this.arcMat);
+    this.arcGroup.visible = false;
+    this.scene.add(this.arcGroup);
 
     this.vfx = new VfxSystem(this.scene);
     this.vfx.setWind(new THREE.Vector3(3.2, 0.45, -1.6));
@@ -312,7 +335,22 @@ export class NavalScene implements ActiveScene {
       return;
     }
     this.fireBufferTimer = 0;
-    const salvo = this.playerShip.fireMainBattery(this.aimWorldPoint, this.vfx, this.audio);
+    if (!this.playerShip.cfg.hasTurret) {
+      const err = this.playerShip.broadsideArcErrorRad(this.aimWorldPoint);
+      if (err > BROADSIDE_CONE_RAD) {
+        // El arco en el agua queda fuera de pantalla cuando el enemigo no está
+        // de través, así que el banner dice cuánto y hacia dónde girar.
+        const local = this.playerShip.root.worldToLocal(this.aimWorldPoint.clone());
+        const enemySide = local.x >= 0 ? 'ESTRIBOR' : 'BABOR';
+        const turnTo = local.x >= 0 ? 'BABOR' : 'ESTRIBOR';
+        const needed = Math.round(THREE.MathUtils.radToDeg(err - BROADSIDE_CONE_RAD));
+        this.setBanner(`FUERA DEL ARCO DE ${enemySide} — GIRÁ ${needed}° A ${turnTo}`);
+        return;
+      }
+    }
+    const salvo = this.playerShip.fireMainBattery(this.aimWorldPoint, this.vfx, this.audio, {
+      coneRad: BROADSIDE_CONE_RAD,
+    });
     if (salvo.length > 0) {
       this.ballistics.spawnSalvo(salvo, true);
     }
@@ -786,6 +824,25 @@ export class NavalScene implements ActiveScene {
     this.playerShip.aimTurretAtWorldPoint(this.aimWorldPoint);
   }
 
+  private updateArc(): void {
+    if (this.playerShip.cfg.hasTurret || this.cinematics.isPlaying() || this.ended) {
+      this.arcGroup.visible = false;
+      return;
+    }
+    // El arco se dibuja a la distancia del enemigo, para que se vea si queda
+    // dentro o fuera de la ventana de tiro.
+    const dist = this.playerShip.root.position.distanceTo(this.enemyShip.root.position);
+    const radius = THREE.MathUtils.clamp(dist, 60, 600);
+    this.arcGroup.visible = true;
+    this.arcGroup.position.set(this.playerShip.root.position.x, 0.45, this.playerShip.root.position.z);
+    this.arcGroup.rotation.y = this.playerShip.root.rotation.y;
+    this.arcGroup.scale.set(radius, 1, radius);
+
+    const outside = this.playerShip.broadsideArcErrorRad(this.aimWorldPoint) > BROADSIDE_CONE_RAD;
+    const ready = this.playerShip.state.reloadMain >= 1;
+    this.arcMat.color.setHex(outside ? 0xff5a4a : ready ? 0x66ff88 : 0xe3be6b);
+  }
+
   private checkShipRammingCollisions(): void {
     for (let a = 0; a < this.ships.length; a++) {
       for (let b = a + 1; b < this.ships.length; b++) {
@@ -858,6 +915,7 @@ export class NavalScene implements ActiveScene {
       this.playerShip.steerRudder(steer, dt);
 
       this.updateAim();
+      this.updateArc();
 
       if (this.fireBufferTimer > 0) {
         this.fireBufferTimer = Math.max(0, this.fireBufferTimer - dt);
@@ -879,6 +937,7 @@ export class NavalScene implements ActiveScene {
       }
     } else {
       this.aimRing.visible = false;
+      this.arcGroup.visible = false;
     }
 
     for (const s of this.ships) {

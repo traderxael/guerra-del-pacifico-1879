@@ -84,6 +84,15 @@ export interface FiredProjectileSpec {
   owner: ShipController;
 }
 
+export interface FireOptions {
+  /**
+   * Half-angle tolerance around the beam normal, in radians. Only the Esmeralda
+   * uses it: without it the broadside fires exactly perpendicular to the hull,
+   * which is the behaviour the AI relies on.
+   */
+  coneRad?: number;
+}
+
 export class ShipController {
   public readonly cfg: ShipConfig;
   public readonly root = new THREE.Group();
@@ -216,6 +225,17 @@ export class ShipController {
   }
 
   /**
+   * How far the aim point sits from the beam normal, in radians. Zero for a
+   * ship with a turret, which can fire in any direction.
+   */
+  public broadsideArcErrorRad(aimPoint: THREE.Vector3): number {
+    if (this.cfg.hasTurret) return 0;
+    const local = this.root.worldToLocal(aimPoint.clone());
+    const sideSign = local.x >= 0 ? 1 : -1;
+    return Math.abs(Math.atan2(local.z, local.x * sideSign));
+  }
+
+  /**
    * Low-arc elevation for a target `deltaY` above the muzzle. The old formula
    * assumed the shot started at sea level, but the muzzles sit 2.5-3.8 m up, so
    * shells landed 12-42 m beyond the aim point.
@@ -234,7 +254,12 @@ export class ShipController {
     this.gunElevationRad = ShipController.elevationFor(dist, isHeavy, deltaY);
   }
 
-  public fireMainBattery(aimPoint: THREE.Vector3, vfx: VfxSystem, audio: AudioEngine): FiredProjectileSpec[] {
+  public fireMainBattery(
+    aimPoint: THREE.Vector3,
+    vfx: VfxSystem,
+    audio: AudioEngine,
+    opts?: FireOptions
+  ): FiredProjectileSpec[] {
     if (this.sunk || this.state.reloadMain < 1) return [];
     const specs: FiredProjectileSpec[] = [];
 
@@ -282,13 +307,21 @@ export class ShipController {
     }
 
     // Esmeralda / Cochrane / Blanco Encalada broadside
-    this.state.reloadMain = 0;
     const localTarget = this.root.worldToLocal(aimPoint.clone());
     const useStarboard = localTarget.x >= 0;
     const gunList = useStarboard ? this.stbdGuns : this.portGuns;
     const sideSign = useStarboard ? 1 : -1;
-    const broadsideDir = this.getRight().clone().multiplyScalar(sideSign).normalize();
+    const right = this.getRight();
+    const astern = this.getForward().multiplyScalar(-1);
+    const broadsideDir = right.clone().multiplyScalar(sideSign).normalize();
     const isHeavyArmoredBroadside = this.cfg.modelKey === 'cochrane';
+
+    const cone = opts?.coneRad;
+    if (cone !== undefined && this.broadsideArcErrorRad(aimPoint) > cone) {
+      return []; // fuera del arco de tiro: no gastar la recarga
+    }
+
+    this.state.reloadMain = 0;
 
     const activeGuns = gunList.length > 0 ? gunList : [this.root];
     for (let i = 0; i < activeGuns.length; i++) {
@@ -303,7 +336,22 @@ export class ShipController {
       // Each gun solves its own elevation from its own height and range.
       const horizDist = Math.hypot(aimPoint.x - gPos.x, aimPoint.z - gPos.z);
       const elev = ShipController.elevationFor(horizDist, isHeavyArmoredBroadside, aimPoint.y - gPos.y);
-      const dir = broadsideDir.clone().add(new THREE.Vector3(0, Math.tan(elev), 0)).normalize();
+
+      // Without a cone the broadside fires exactly perpendicular to the hull,
+      // which is what the AI relies on. With one, each gun turns toward the
+      // aim point but never past the cone edge.
+      let horizontal = broadsideDir;
+      if (cone !== undefined) {
+        const gLocal = this.root.worldToLocal(gPos.clone());
+        const az = THREE.MathUtils.clamp(Math.atan2(gLocal.z, gLocal.x * sideSign), -cone, cone);
+        horizontal = right
+          .clone()
+          .multiplyScalar(Math.cos(az) * sideSign)
+          .addScaledVector(astern, Math.sin(az))
+          .normalize();
+      }
+
+      const dir = horizontal.clone().add(new THREE.Vector3(0, Math.tan(elev), 0)).normalize();
       dir.x += (Math.random() - 0.5) * 0.026;
       dir.y += (Math.random() - 0.5) * 0.014;
       dir.z += (Math.random() - 0.5) * 0.026;
