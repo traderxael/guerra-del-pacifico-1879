@@ -6,6 +6,12 @@ import { Faction, SquadOrder } from '../types/game';
 import { LandCombatSystem, SoldierTarget } from './LandCombatSystem';
 import { MorroTerrain } from './MorroTerrain';
 
+export interface AISoldierDifficulty {
+  spreadScale: number;
+  fireIntervalScale: number;
+  damageScale: number;
+}
+
 export class AISoldier implements SoldierTarget {
   public readonly id: string;
   public readonly faction: Faction;
@@ -28,6 +34,9 @@ export class AISoldier implements SoldierTarget {
   private deathTimer = 0;
   private actionLockTimer = 0;
   private offsetSeed: number;
+  private spreadScale: number;
+  private fireIntervalScale: number;
+  private damageScale: number;
 
   constructor(
     id: string,
@@ -36,7 +45,8 @@ export class AISoldier implements SoldierTarget {
     assets: AssetManager,
     scene: THREE.Scene,
     spawnPos: THREE.Vector3,
-    yaw: number
+    yaw: number,
+    difficulty?: AISoldierDifficulty
   ) {
     this.id = id;
     this.faction = faction;
@@ -44,6 +54,9 @@ export class AISoldier implements SoldierTarget {
     this.offsetSeed = Math.random() * 100;
     this.position.copy(spawnPos);
     this.yaw = yaw;
+    this.spreadScale = difficulty?.spreadScale ?? 1;
+    this.fireIntervalScale = difficulty?.fireIntervalScale ?? 1;
+    this.damageScale = difficulty?.damageScale ?? 1;
 
     const loaded = assets.cloneRigged(faction === 'chile' ? 'soldier_chile' : 'soldier_peru');
     this.root.add(loaded.scene);
@@ -77,7 +90,7 @@ export class AISoldier implements SoldierTarget {
 
   public takeDamage(dmg: number): void {
     if (!this.alive) return;
-    this.health -= dmg;
+    this.health -= dmg * this.damageScale;
     if (this.health <= 0) {
       this.alive = false;
       this.deathTimer = 0;
@@ -91,7 +104,7 @@ export class AISoldier implements SoldierTarget {
     this.health = 100;
     this.alive = true;
     this.deathTimer = 0;
-    this.fireCooldown = 1.2 + Math.random() * 1.5;
+    this.fireCooldown = (1.2 + Math.random() * 1.5) * this.fireIntervalScale;
     this.actionLockTimer = 0;
     this.root.visible = true;
     this.playClip('Idle');
@@ -219,15 +232,15 @@ export class AISoldier implements SoldierTarget {
       nearestEnemy.takeDamage(65, false);
       audio.playBayonetWhoosh();
     } else if (nearestEnemy && !wantBayonet && nearestDist < 115 && this.fireCooldown <= 0 && this.actionLockTimer <= 0) {
-      this.fireCooldown = 2.6 + Math.random() * 1.8;
+      this.fireCooldown = (2.6 + Math.random() * 1.8) * this.fireIntervalScale;
       this.actionLockTimer = 1.8; // Fire + Reload duration
       const eye = this.position.clone().add(new THREE.Vector3(0, 1.48, 0));
       const enemyCenter = nearestEnemy.position.clone().add(new THREE.Vector3(0, 1.15, 0));
       const shotDir = enemyCenter.sub(eye).normalize();
       // Realistic 19th-century musket/rifle dispersion in smoke
-      shotDir.x += (Math.random() - 0.5) * 0.065;
-      shotDir.y += (Math.random() - 0.5) * 0.045 + 0.012;
-      shotDir.z += (Math.random() - 0.5) * 0.065;
+      shotDir.x += (Math.random() - 0.5) * 0.065 * this.spreadScale;
+      shotDir.y += (Math.random() - 0.5) * 0.045 * this.spreadScale + 0.012;
+      shotDir.z += (Math.random() - 0.5) * 0.065 * this.spreadScale;
       shotDir.normalize();
 
       const muzzle = eye.clone().addScaledVector(shotDir, 1.0);

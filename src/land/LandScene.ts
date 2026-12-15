@@ -5,6 +5,7 @@ import { AudioEngine } from '../core/AudioEngine';
 import { ActiveScene, Engine } from '../core/Engine';
 import { VfxSystem } from '../core/VfxSystem';
 import { HISTORICAL_OUTCOMES } from '../data/historicalData';
+import { DifficultyPreset } from '../core/Difficulty';
 import { BattleStats, Faction, LandHudState, QualityPreset, SquadOrder } from '../types/game';
 import { LandCombatSystem, SoldierTarget } from './LandCombatSystem';
 import { FortCannonMount, FortZone, MorroTerrain } from './MorroTerrain';
@@ -39,6 +40,7 @@ export class LandScene implements ActiveScene {
 
   private allyTickets = 36;
   private enemyTickets = 36;
+  private preset: DifficultyPreset;
   private battleDuration = 0;
   private playerRespawnTimer = 0;
   private ended = false;
@@ -54,12 +56,16 @@ export class LandScene implements ActiveScene {
     audio: AudioEngine,
     cinematics: CinematicDirector,
     playerFaction: Faction,
-    callbacks: LandSceneCallbacks
+    callbacks: LandSceneCallbacks,
+    preset: DifficultyPreset
   ) {
     this.playerFaction = playerFaction;
     this.audio = audio;
     this.cinematics = cinematics;
     this.callbacks = callbacks;
+    this.preset = preset;
+    this.allyTickets = preset.tickets;
+    this.enemyTickets = preset.tickets;
 
     this.camera = new THREE.PerspectiveCamera(68, window.innerWidth / Math.max(1, window.innerHeight), 0.12, 1600);
     // 05:30 AM coastal dawn camanchaca mist
@@ -131,7 +137,7 @@ export class LandScene implements ActiveScene {
       position: this.player.position,
       isCrouching: false,
       takeDamage: (dmg) => {
-        this.player.applyDamage(dmg);
+        this.player.applyDamage(dmg * this.preset.damageTaken);
         if (this.player.dead) {
           this.playerTargetProxy.alive = false;
           this.playerRespawnTimer = 4.0;
@@ -152,7 +158,11 @@ export class LandScene implements ActiveScene {
     for (let i = 0; i < 14; i++) {
       const sp = this.getSpawnPoint(enemyFaction, false, i);
       this.aiSoldiers.push(
-        new AISoldier(`enemy_${i}`, enemyFaction, false, assets, this.scene, sp, enemyYaw)
+        new AISoldier(`enemy_${i}`, enemyFaction, false, assets, this.scene, sp, enemyYaw, {
+          spreadScale: this.preset.enemySpread,
+          fireIntervalScale: this.preset.enemyCadence,
+          damageScale: this.preset.damageDealt,
+        })
       );
     }
 
@@ -543,13 +553,19 @@ export class LandScene implements ActiveScene {
     this.playerTargetProxy.isCrouching = this.player.isCrouching;
     if (!isCutscene) {
       this.player.update(dt, this.camera);
-      if (this.player.dead && !this.ended && this.allyTickets > 0) {
-        this.playerRespawnTimer -= dt;
-        if (this.playerRespawnTimer <= 0) {
-          const sp = this.getSpawnPoint(this.playerFaction, true);
-          const yaw = this.playerFaction === 'chile' ? Math.PI * 0.52 : -Math.PI * 0.48;
-          this.player.respawn(sp, yaw);
-          this.playerTargetProxy.alive = true;
+      if (this.player.dead && !this.ended) {
+        if (!this.preset.playerRespawn) {
+          // Realista: una sola vida. Si el jugador cae, la batalla termina.
+          this.ended = true;
+          this.playEndingCinematic(false);
+        } else if (this.allyTickets > 0) {
+          this.playerRespawnTimer -= dt;
+          if (this.playerRespawnTimer <= 0) {
+            const sp = this.getSpawnPoint(this.playerFaction, true);
+            const yaw = this.playerFaction === 'chile' ? Math.PI * 0.52 : -Math.PI * 0.48;
+            this.player.respawn(sp, yaw);
+            this.playerTargetProxy.alive = true;
+          }
         }
       }
     }

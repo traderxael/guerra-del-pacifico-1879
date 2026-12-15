@@ -6,6 +6,7 @@ import { ActiveScene, Engine } from '../core/Engine';
 import { VfxSystem } from '../core/VfxSystem';
 import { HISTORICAL_OUTCOMES } from '../data/historicalData';
 import { BattleStats, Faction, NavalHudState, QualityPreset } from '../types/game';
+import { DifficultyPreset } from '../core/Difficulty';
 import { NavalAI } from './NavalAI';
 import { computeAssistWeight, computeLeadPoint } from './AimAssist';
 import { NavalBallistics } from './NavalBallistics';
@@ -102,7 +103,8 @@ export class NavalScene implements ActiveScene {
     cinematics: CinematicDirector,
     battle: 'iquique' | 'angamos',
     playerFaction: Faction,
-    callbacks: NavalSceneCallbacks
+    callbacks: NavalSceneCallbacks,
+    preset: DifficultyPreset
   ) {
     this.battle = battle;
     this.playerFaction = playerFaction;
@@ -158,6 +160,16 @@ export class NavalScene implements ActiveScene {
       this.enemyShip = playerFaction === 'peru' ? cochrane : this.huascar;
       this.primaryEnemyTarget = cochrane;
       this.pushEvent('Punta Angamos — ¡División blindada chilena cierra el horizonte!');
+    }
+
+    // Dificultad: el jugador recibe y hace daño según el preset; los barcos
+    // enemigos recargan y disparan con la cadencia y dispersión configuradas.
+    this.playerShip.incomingDamageScale = preset.damageTaken;
+    for (const s of this.ships) {
+      if (s === this.playerShip) continue;
+      s.incomingDamageScale = preset.damageDealt;
+      s.fireIntervalScale = preset.enemyCadence;
+      s.spreadScale = preset.enemySpread;
     }
 
     // Orient camera behind/beside player ship

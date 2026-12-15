@@ -121,6 +121,10 @@ export class ShipController {
   public sinkProgress = 0;
   public ramCooldown = 0;
   public gunElevationRad = 0.08;
+  /** Difficulty scaling: damage this ship takes, reload speed and gun spread. */
+  public incomingDamageScale = 1;
+  public fireIntervalScale = 1;
+  public spreadScale = 1;
 
   private fwdVec = new THREE.Vector3();
   private rightVec = new THREE.Vector3();
@@ -292,7 +296,7 @@ export class ShipController {
           .clone()
           .add(new THREE.Vector3(0, Math.tan(this.gunElevationRad), 0))
           .normalize();
-        const spreadScale = opts?.spreadScale ?? 1;
+        const spreadScale = (opts?.spreadScale ?? 1) * this.spreadScale;
         const spread = new THREE.Vector3(
           (Math.random() - 0.5) * 0.018 * spreadScale,
           (Math.random() - 0.5) * 0.012 * spreadScale,
@@ -359,7 +363,7 @@ export class ShipController {
       }
 
       const dir = horizontal.clone().add(new THREE.Vector3(0, Math.tan(elev), 0)).normalize();
-      const spreadScale = opts?.spreadScale ?? 1;
+      const spreadScale = (opts?.spreadScale ?? 1) * this.spreadScale;
       dir.x += (Math.random() - 0.5) * 0.026 * spreadScale;
       dir.y += (Math.random() - 0.5) * 0.014 * spreadScale;
       dir.z += (Math.random() - 0.5) * 0.026 * spreadScale;
@@ -440,14 +444,14 @@ export class ShipController {
     if (isRicochet) {
       vfx.spawnShipImpact(impactPos, true);
       audio.playExplosion('iron_ricochet', dist);
-      const chipDmg = baseDamage * 0.12;
+      const chipDmg = baseDamage * 0.12 * this.incomingDamageScale;
       this.state.hull = Math.max(0, this.state.hull - chipDmg);
       this.state.crew = Math.max(0, this.state.crew - chipDmg * 0.35);
       return { ricochet: true, damageDealt: chipDmg };
     }
 
     const armorMult = 1.0 - this.cfg.armorStrength * (caliber === 'heavy300' ? 0.35 : 0.65);
-    const dmg = baseDamage * armorMult;
+    const dmg = baseDamage * armorMult * this.incomingDamageScale;
     this.state.hull = Math.max(0, this.state.hull - dmg);
     this.state.crew = Math.max(0, this.state.crew - dmg * 0.55);
 
@@ -482,8 +486,8 @@ export class ShipController {
     if (this.ramCooldown > 0) this.ramCooldown = Math.max(0, this.ramCooldown - dt);
 
     const crewFactor = 0.65 + 0.35 * (this.state.crew / 100);
-    const mainReloadTime = this.cfg.hasTurret ? 8.5 : this.cfg.modelKey === 'cochrane' ? 7.6 : 6.2;
-    const altReloadTime = 5.0;
+    const mainReloadTime = (this.cfg.hasTurret ? 8.5 : this.cfg.modelKey === 'cochrane' ? 7.6 : 6.2) * this.fireIntervalScale;
+    const altReloadTime = 5.0 * this.fireIntervalScale;
     this.state.reloadMain = Math.min(1, this.state.reloadMain + (dt / mainReloadTime) * crewFactor);
     this.state.reloadAlt = Math.min(1, this.state.reloadAlt + (dt / altReloadTime) * crewFactor);
     this.state.damageControlCooldown = Math.max(0, this.state.damageControlCooldown - dt);
