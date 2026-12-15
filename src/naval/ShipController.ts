@@ -91,6 +91,8 @@ export interface FireOptions {
    * which is the behaviour the AI relies on.
    */
   coneRad?: number;
+  /** Multiplier for the random spread. 1 = normal, lower = tighter (aiming down). */
+  spreadScale?: number;
 }
 
 export class ShipController {
@@ -290,7 +292,12 @@ export class ShipController {
           .clone()
           .add(new THREE.Vector3(0, Math.tan(this.gunElevationRad), 0))
           .normalize();
-        const spread = new THREE.Vector3((Math.random() - 0.5) * 0.018, (Math.random() - 0.5) * 0.012, (Math.random() - 0.5) * 0.018);
+        const spreadScale = opts?.spreadScale ?? 1;
+        const spread = new THREE.Vector3(
+          (Math.random() - 0.5) * 0.018 * spreadScale,
+          (Math.random() - 0.5) * 0.012 * spreadScale,
+          (Math.random() - 0.5) * 0.018 * spreadScale
+        );
         dir.add(spread).normalize();
 
         specs.push({
@@ -352,9 +359,10 @@ export class ShipController {
       }
 
       const dir = horizontal.clone().add(new THREE.Vector3(0, Math.tan(elev), 0)).normalize();
-      dir.x += (Math.random() - 0.5) * 0.026;
-      dir.y += (Math.random() - 0.5) * 0.014;
-      dir.z += (Math.random() - 0.5) * 0.026;
+      const spreadScale = opts?.spreadScale ?? 1;
+      dir.x += (Math.random() - 0.5) * 0.026 * spreadScale;
+      dir.y += (Math.random() - 0.5) * 0.014 * spreadScale;
+      dir.z += (Math.random() - 0.5) * 0.026 * spreadScale;
       dir.normalize();
 
       specs.push({

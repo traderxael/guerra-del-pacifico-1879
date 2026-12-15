@@ -356,6 +356,7 @@ export class NavalScene implements ActiveScene {
     }
     const salvo = this.playerShip.fireMainBattery(this.aimWorldPoint, this.vfx, this.audio, {
       coneRad: BROADSIDE_CONE_RAD,
+      spreadScale: this.aimingDown ? 0.6 : 1,
     });
     if (salvo.length > 0) {
       this.ballistics.spawnSalvo(salvo, true);
@@ -993,6 +994,7 @@ export class NavalScene implements ActiveScene {
         minimapVisible: this.minimapVisible,
         hitMarker: this.hitMarkerKind,
         hitMarkerSeq: this.hitMarkerSeq,
+        turretErrorDeg: Math.round(THREE.MathUtils.radToDeg(this.playerShip.turretAimErrorRad)),
       });
     }
   }

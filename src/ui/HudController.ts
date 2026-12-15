@@ -364,9 +364,10 @@ export class HudController {
       : p.damageControlCooldown > 0
       ? `(${Math.ceil(p.damageControlCooldown)}s)`
       : '';
+    const turretHint = s.turretErrorDeg > 2 ? ` · TORRE ${s.turretErrorDeg}°` : '';
     this.setText(
       'footer',
-      `[R] Control daños ${damageControl} · [C] Vista (${s.cameraMode === 'bridge' ? 'Puente' : 'Táctica'})`
+      `[R] Control daños ${damageControl} · [C] Vista (${s.cameraMode === 'bridge' ? 'Puente' : 'Táctica'})${turretHint}`
     );
   }
 }

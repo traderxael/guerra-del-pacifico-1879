@@ -66,6 +66,7 @@ export interface NavalHudState {
   minimapVisible: boolean;
   hitMarker: 'hit' | 'ricochet';
   hitMarkerSeq: number;
+  turretErrorDeg: number;
 }
 
 export interface FortSectorState {
