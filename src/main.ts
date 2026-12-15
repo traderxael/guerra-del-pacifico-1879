@@ -10,6 +10,7 @@ import { NavalScene } from './naval/NavalScene';
 import { OceanSurface, getWaveHeight } from './naval/OceanShader';
 import { ShipWakeSystem } from './naval/ShipWake';
 import { BattleId, BattleStats, Faction, GameState, QualityPreset } from './types/game';
+import { DIFFICULTIES, Difficulty } from './core/Difficulty';
 import { HudController } from './ui/HudController';
 import { MenuSystem } from './ui/MenuSystem';
 
@@ -126,6 +127,7 @@ class GameApp {
   private gameState: GameState = 'loading';
   private activeBattle: BattleId = 'iquique';
   private activeFaction: Faction = 'chile';
+  private activeDifficulty: Difficulty = 'medium';
   private navalScene: NavalScene | null = null;
   private landScene: LandScene | null = null;
 
@@ -136,8 +138,8 @@ class GameApp {
     this.engine.setTickHook((rawDt, camera) => this.cinematics.update(rawDt, camera));
 
     this.menu = new MenuSystem({
-      onStartBattle: (battle, faction) => this.startBattle(battle, faction, false),
-      onPreviewCinematic: (battle, faction) => this.startBattle(battle, faction, true),
+      onStartBattle: (battle, faction, difficulty) => this.startBattle(battle, faction, difficulty, false),
+      onPreviewCinematic: (battle, faction) => this.startBattle(battle, faction, this.activeDifficulty, true),
       onResume: () => this.resumeGame(),
       onReturnToMenu: () => this.returnToMenu(),
       onReplayCinematic: () => this.replayCurrentIntro(),
@@ -217,7 +219,7 @@ class GameApp {
     this.menu.showMainMenu();
   }
 
-  public startBattle(battle: BattleId, faction: Faction, previewOnly = false): void {
+  public startBattle(battle: BattleId, faction: Faction, difficulty: Difficulty = this.activeDifficulty, previewOnly = false): void {
     this.audio.unlock();
     this.cinematics.cancel();
     this.menu.hide();
@@ -225,6 +227,8 @@ class GameApp {
     this.engine.setPaused(false);
     this.activeBattle = battle;
     this.activeFaction = faction;
+    this.activeDifficulty = difficulty;
+    const preset = DIFFICULTIES[difficulty];
     this.navalScene = null;
     this.landScene = null;
 
@@ -244,7 +248,7 @@ class GameApp {
           if (this.gameState === 'playing') this.hud.updateNaval(s);
         },
         onBattleEnd: (stats) => this.handleBattleEnd(stats),
-      });
+      }, preset);
       this.navalScene = scene;
       this.engine.setScene(scene);
       this.setState('cutscene');
@@ -255,7 +259,7 @@ class GameApp {
           if (this.gameState === 'playing') this.hud.updateLand(s);
         },
         onBattleEnd: (stats) => this.handleBattleEnd(stats),
-      });
+      }, preset);
       this.landScene = scene;
       this.engine.setScene(scene);
       this.setState('cutscene');
@@ -264,7 +268,7 @@ class GameApp {
   }
 
   private replayCurrentIntro(): void {
-    this.startBattle(this.activeBattle, this.activeFaction, false);
+    this.startBattle(this.activeBattle, this.activeFaction, this.activeDifficulty, false);
   }
 
   private pauseGame(): void {
@@ -331,12 +335,15 @@ class GameApp {
         });
         return { skinnedMeshes, skeletons: skeletons.size, boneTextures };
       },
-      startBattle: (battle: BattleId, faction: Faction) => this.startBattle(battle, faction, false),
+      startBattle: (battle: BattleId, faction: Faction, difficulty?: Difficulty) =>
+        this.startBattle(battle, faction, difficulty ?? this.activeDifficulty, false),
+      getDifficulty: () => this.activeDifficulty,
+      getActiveScene: () => this.engine.getActiveScene(),
       openGallery: () => {
         this.setState('gallery');
         this.menu.showCinematicsGallery();
       },
-      previewCinematic: (battle: BattleId, faction: Faction) => this.startBattle(battle, faction, true),
+      previewCinematic: (battle: BattleId, faction: Faction) => this.startBattle(battle, faction, this.activeDifficulty, true),
       skipCinematic: () => this.cinematics.skip(),
       togglePerspective: () => {
         if (this.landScene) this.landScene.player.togglePerspective();

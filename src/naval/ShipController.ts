@@ -84,6 +84,17 @@ export interface FiredProjectileSpec {
   owner: ShipController;
 }
 
+export interface FireOptions {
+  /**
+   * Half-angle tolerance around the beam normal, in radians. Only the Esmeralda
+   * uses it: without it the broadside fires exactly perpendicular to the hull,
+   * which is the behaviour the AI relies on.
+   */
+  coneRad?: number;
+  /** Multiplier for the random spread. 1 = normal, lower = tighter (aiming down). */
+  spreadScale?: number;
+}
+
 export class ShipController {
   public readonly cfg: ShipConfig;
   public readonly root = new THREE.Group();
@@ -110,6 +121,10 @@ export class ShipController {
   public sinkProgress = 0;
   public ramCooldown = 0;
   public gunElevationRad = 0.08;
+  /** Difficulty scaling: damage this ship takes, reload speed and gun spread. */
+  public incomingDamageScale = 1;
+  public fireIntervalScale = 1;
+  public spreadScale = 1;
 
   private fwdVec = new THREE.Vector3();
   private rightVec = new THREE.Vector3();
@@ -186,9 +201,11 @@ export class ShipController {
 
   public steerRudder(inputDir: number, dt: number): void {
     if (Math.abs(inputDir) > 0.01) {
-      this.state.rudderDeg = THREE.MathUtils.clamp(this.state.rudderDeg + inputDir * 36 * dt, -35, 35);
+      this.state.rudderDeg = THREE.MathUtils.clamp(this.state.rudderDeg + inputDir * 60 * dt, -35, 35);
     } else {
-      this.state.rudderDeg = THREE.MathUtils.lerp(this.state.rudderDeg, 0, Math.min(1, dt * 0.6));
+      // Self-centering when not actively turning. The old tau of 1.67 s made the
+      // ship keep swinging long after the key was released.
+      this.state.rudderDeg = THREE.MathUtils.lerp(this.state.rudderDeg, 0, Math.min(1, dt * 1.6));
     }
   }
 
@@ -199,14 +216,56 @@ export class ShipController {
     this.targetTurretYaw = desiredYaw;
   }
 
-  public setGunElevationFromDistance(dist: number, isHeavy: boolean): void {
-    const v = isHeavy ? 148 : 132;
-    const g = 18.0;
-    const sin2 = Math.min(0.92, (dist * g) / (v * v));
-    this.gunElevationRad = Math.max(0.03, Math.min(0.42, 0.5 * Math.asin(sin2)));
+  /** Muzzle velocity of the main battery, used to compute the lead. */
+  public get mainProjectileSpeed(): number {
+    return this.cfg.hasTurret ? 148 : 132;
   }
 
-  public fireMainBattery(aimPoint: THREE.Vector3, vfx: VfxSystem, audio: AudioEngine): FiredProjectileSpec[] {
+  /** How far the turret still has to traverse to reach its target, in radians. */
+  public get turretAimErrorRad(): number {
+    if (!this.cfg.hasTurret) return 0;
+    let diff = this.targetTurretYaw - this.currentTurretYaw;
+    while (diff > Math.PI) diff -= Math.PI * 2;
+    while (diff < -Math.PI) diff += Math.PI * 2;
+    return Math.abs(diff);
+  }
+
+  /**
+   * How far the aim point sits from the beam normal, in radians. Zero for a
+   * ship with a turret, which can fire in any direction.
+   */
+  public broadsideArcErrorRad(aimPoint: THREE.Vector3): number {
+    if (this.cfg.hasTurret) return 0;
+    const local = this.root.worldToLocal(aimPoint.clone());
+    const sideSign = local.x >= 0 ? 1 : -1;
+    return Math.abs(Math.atan2(local.z, local.x * sideSign));
+  }
+
+  /**
+   * Low-arc elevation for a target `deltaY` above the muzzle. The old formula
+   * assumed the shot started at sea level, but the muzzles sit 2.5-3.8 m up, so
+   * shells landed 12-42 m beyond the aim point.
+   */
+  public static elevationFor(dist: number, isHeavy: boolean, deltaY: number): number {
+    const v = isHeavy ? 148 : 132;
+    const g = 18.0; // gameplay ballistic gravity
+    if (dist < 1e-3) return 0.03;
+    const disc = v * v * v * v - g * (g * dist * dist + 2 * deltaY * v * v);
+    if (disc < 0) return 0.42; // out of range: fire at maximum elevation
+    const tan = (v * v - Math.sqrt(disc)) / (g * dist);
+    return THREE.MathUtils.clamp(Math.atan(tan), 0.03, 0.42);
+  }
+
+  public setGunElevationFromDistance(dist: number, isHeavy: boolean, deltaY = 0): void {
+    this.gunElevationRad = ShipController.elevationFor(dist, isHeavy, deltaY);
+  }
+
+  public fireMainBattery(
+    aimPoint: THREE.Vector3,
+    vfx: VfxSystem,
+    audio: AudioEngine,
+    opts?: FireOptions
+  ): FiredProjectileSpec[] {
     if (this.sunk || this.state.reloadMain < 1) return [];
     const specs: FiredProjectileSpec[] = [];
 
@@ -214,14 +273,17 @@ export class ShipController {
       this.state.reloadMain = 0;
       const turretWorldPos = new THREE.Vector3();
       this.turretNode.getWorldPosition(turretWorldPos);
-      const turretWorldQuat = new THREE.Quaternion();
-      this.turretNode.getWorldQuaternion(turretWorldQuat);
 
-      const fwd = new THREE.Vector3(0, 0, -1).applyQuaternion(turretWorldQuat).normalize();
-      const right = new THREE.Vector3(1, 0, 0).applyQuaternion(turretWorldQuat).normalize();
+      // Horizontal direction from heading + turret yaw. The turret's world
+      // quaternion also carries the hull's pitch, which added to the gun
+      // elevation and made the shot land high or short depending on the swell.
+      const flatYaw = this.root.rotation.y + this.currentTurretYaw;
+      const fwd = new THREE.Vector3(-Math.sin(flatYaw), 0, -Math.cos(flatYaw));
+      const right = new THREE.Vector3(Math.cos(flatYaw), 0, -Math.sin(flatYaw));
 
-      const dist = turretWorldPos.distanceTo(aimPoint);
-      this.setGunElevationFromDistance(dist, true);
+      const muzzleY = turretWorldPos.y + 1.45;
+      const horizDist = Math.hypot(aimPoint.x - turretWorldPos.x, aimPoint.z - turretWorldPos.z);
+      this.setGunElevationFromDistance(horizDist, true, aimPoint.y - muzzleY);
 
       for (const sideOffset of [-0.85, 0.85]) {
         const muzzle = turretWorldPos
@@ -234,7 +296,12 @@ export class ShipController {
           .clone()
           .add(new THREE.Vector3(0, Math.tan(this.gunElevationRad), 0))
           .normalize();
-        const spread = new THREE.Vector3((Math.random() - 0.5) * 0.018, (Math.random() - 0.5) * 0.012, (Math.random() - 0.5) * 0.018);
+        const spreadScale = (opts?.spreadScale ?? 1) * this.spreadScale;
+        const spread = new THREE.Vector3(
+          (Math.random() - 0.5) * 0.018 * spreadScale,
+          (Math.random() - 0.5) * 0.012 * spreadScale,
+          (Math.random() - 0.5) * 0.018 * spreadScale
+        );
         dir.add(spread).normalize();
 
         specs.push({
@@ -251,15 +318,21 @@ export class ShipController {
     }
 
     // Esmeralda / Cochrane / Blanco Encalada broadside
-    this.state.reloadMain = 0;
     const localTarget = this.root.worldToLocal(aimPoint.clone());
     const useStarboard = localTarget.x >= 0;
     const gunList = useStarboard ? this.stbdGuns : this.portGuns;
     const sideSign = useStarboard ? 1 : -1;
-    const broadsideDir = this.getRight().clone().multiplyScalar(sideSign).normalize();
-    const dist = this.root.position.distanceTo(aimPoint);
+    const right = this.getRight();
+    const astern = this.getForward().multiplyScalar(-1);
+    const broadsideDir = right.clone().multiplyScalar(sideSign).normalize();
     const isHeavyArmoredBroadside = this.cfg.modelKey === 'cochrane';
-    this.setGunElevationFromDistance(dist, isHeavyArmoredBroadside);
+
+    const cone = opts?.coneRad;
+    if (cone !== undefined && this.broadsideArcErrorRad(aimPoint) > cone) {
+      return []; // fuera del arco de tiro: no gastar la recarga
+    }
+
+    this.state.reloadMain = 0;
 
     const activeGuns = gunList.length > 0 ? gunList : [this.root];
     for (let i = 0; i < activeGuns.length; i++) {
@@ -271,13 +344,29 @@ export class ShipController {
         gPos.addScaledVector(broadsideDir, 1.4);
       }
 
-      const dir = broadsideDir
-        .clone()
-        .add(new THREE.Vector3(0, Math.tan(this.gunElevationRad), 0))
-        .normalize();
-      dir.x += (Math.random() - 0.5) * 0.026;
-      dir.y += (Math.random() - 0.5) * 0.014;
-      dir.z += (Math.random() - 0.5) * 0.026;
+      // Each gun solves its own elevation from its own height and range.
+      const horizDist = Math.hypot(aimPoint.x - gPos.x, aimPoint.z - gPos.z);
+      const elev = ShipController.elevationFor(horizDist, isHeavyArmoredBroadside, aimPoint.y - gPos.y);
+
+      // Without a cone the broadside fires exactly perpendicular to the hull,
+      // which is what the AI relies on. With one, each gun turns toward the
+      // aim point but never past the cone edge.
+      let horizontal = broadsideDir;
+      if (cone !== undefined) {
+        const gLocal = this.root.worldToLocal(gPos.clone());
+        const az = THREE.MathUtils.clamp(Math.atan2(gLocal.z, gLocal.x * sideSign), -cone, cone);
+        horizontal = right
+          .clone()
+          .multiplyScalar(Math.cos(az) * sideSign)
+          .addScaledVector(astern, Math.sin(az))
+          .normalize();
+      }
+
+      const dir = horizontal.clone().add(new THREE.Vector3(0, Math.tan(elev), 0)).normalize();
+      const spreadScale = (opts?.spreadScale ?? 1) * this.spreadScale;
+      dir.x += (Math.random() - 0.5) * 0.026 * spreadScale;
+      dir.y += (Math.random() - 0.5) * 0.014 * spreadScale;
+      dir.z += (Math.random() - 0.5) * 0.026 * spreadScale;
       dir.normalize();
 
       specs.push({
@@ -301,8 +390,8 @@ export class ShipController {
 
     const toTarget = aimPoint.clone().sub(this.root.position).setY(0).normalize();
     const muzzle = this.root.position.clone().add(new THREE.Vector3(0, 2.7, 0)).addScaledVector(toTarget, 5.2);
-    const dist = this.root.position.distanceTo(aimPoint);
-    this.setGunElevationFromDistance(dist, false);
+    const horizDist = Math.hypot(aimPoint.x - muzzle.x, aimPoint.z - muzzle.z);
+    this.setGunElevationFromDistance(horizDist, false, aimPoint.y - muzzle.y);
 
     const dir = toTarget.clone().add(new THREE.Vector3(0, Math.tan(this.gunElevationRad), 0)).normalize();
     dir.x += (Math.random() - 0.5) * 0.025;
@@ -355,14 +444,14 @@ export class ShipController {
     if (isRicochet) {
       vfx.spawnShipImpact(impactPos, true);
       audio.playExplosion('iron_ricochet', dist);
-      const chipDmg = baseDamage * 0.12;
+      const chipDmg = baseDamage * 0.12 * this.incomingDamageScale;
       this.state.hull = Math.max(0, this.state.hull - chipDmg);
       this.state.crew = Math.max(0, this.state.crew - chipDmg * 0.35);
       return { ricochet: true, damageDealt: chipDmg };
     }
 
     const armorMult = 1.0 - this.cfg.armorStrength * (caliber === 'heavy300' ? 0.35 : 0.65);
-    const dmg = baseDamage * armorMult;
+    const dmg = baseDamage * armorMult * this.incomingDamageScale;
     this.state.hull = Math.max(0, this.state.hull - dmg);
     this.state.crew = Math.max(0, this.state.crew - dmg * 0.55);
 
@@ -397,8 +486,8 @@ export class ShipController {
     if (this.ramCooldown > 0) this.ramCooldown = Math.max(0, this.ramCooldown - dt);
 
     const crewFactor = 0.65 + 0.35 * (this.state.crew / 100);
-    const mainReloadTime = this.cfg.hasTurret ? 8.5 : this.cfg.modelKey === 'cochrane' ? 7.6 : 6.2;
-    const altReloadTime = 5.0;
+    const mainReloadTime = (this.cfg.hasTurret ? 8.5 : this.cfg.modelKey === 'cochrane' ? 7.6 : 6.2) * this.fireIntervalScale;
+    const altReloadTime = 5.0 * this.fireIntervalScale;
     this.state.reloadMain = Math.min(1, this.state.reloadMain + (dt / mainReloadTime) * crewFactor);
     this.state.reloadAlt = Math.min(1, this.state.reloadAlt + (dt / altReloadTime) * crewFactor);
     this.state.damageControlCooldown = Math.max(0, this.state.damageControlCooldown - dt);

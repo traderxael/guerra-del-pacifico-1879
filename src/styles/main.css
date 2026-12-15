@@ -299,6 +299,58 @@ body,
   margin-bottom: 10px;
 }
 
+.difficulty-block {
+  margin-top: 14px;
+}
+
+.difficulty-options {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 8px;
+}
+
+.difficulty-card {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  text-align: left;
+  padding: 8px 12px;
+  background: rgba(24, 30, 39, 0.82);
+  border: 1px solid var(--brass-dim);
+  color: var(--parchment);
+  cursor: pointer;
+  transition: border-color 0.18s ease, background 0.18s ease;
+}
+
+.difficulty-card:hover {
+  border-color: var(--brass);
+  background: rgba(34, 42, 54, 0.92);
+}
+
+.difficulty-card.selected {
+  border: 2px solid var(--brass-bright);
+  background: rgba(200, 162, 88, 0.15);
+  box-shadow: 0 0 20px rgba(200, 162, 88, 0.18);
+}
+
+.difficulty-name {
+  font-family: var(--font-display);
+  font-size: 15px;
+  font-weight: 700;
+}
+
+.difficulty-desc {
+  font-size: 11px;
+  line-height: 1.25;
+  color: var(--parchment-muted);
+}
+
+@media (max-width: 900px) {
+  .difficulty-options {
+    grid-template-columns: repeat(2, 1fr);
+  }
+}
+
 .card-stack {
   display: flex;
   flex-direction: column;
@@ -652,6 +704,40 @@ body,
   left: 0;
   height: 2px;
   width: 14px;
+}
+
+.hit-marker {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: 26px;
+  height: 26px;
+  margin: -13px 0 0 -13px;
+  pointer-events: none;
+  opacity: 0;
+  border: 2px solid #f2e6c8;
+  border-radius: 50%;
+  box-shadow: 0 0 6px rgba(0, 0, 0, 0.65);
+}
+
+.hit-marker.ricochet {
+  border-color: #ffb84d;
+  border-style: dashed;
+}
+
+.hit-marker.pulse {
+  animation: hit-pop 0.32s ease-out;
+}
+
+@keyframes hit-pop {
+  0% {
+    opacity: 1;
+    transform: scale(0.6);
+  }
+  100% {
+    opacity: 0;
+    transform: scale(1.5);
+  }
 }
 
 .interact-banner {

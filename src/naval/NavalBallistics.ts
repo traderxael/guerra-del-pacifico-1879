@@ -23,6 +23,7 @@ export class NavalBallistics {
 
   public totalPlayerShots = 0;
   public totalPlayerHits = 0;
+  public onPlayerHit: ((ricochet: boolean) => void) | null = null;
 
   constructor(scene: THREE.Scene) {
     this.scene = scene;
@@ -74,9 +75,10 @@ export class NavalBallistics {
         const halfB = ship.cfg.beam * 0.52;
         if (Math.abs(local.z) <= halfL && Math.abs(local.x) <= halfB && local.y >= -1.5 && local.y <= 5.5) {
           const dir = sh.vel.clone().normalize();
-          ship.applyHit(mid, dir, sh.damage, sh.caliber, vfx, audio, listenerPos);
+          const resultado = ship.applyHit(mid, dir, sh.damage, sh.caliber, vfx, audio, listenerPos);
           if (sh.owner === playerShip) {
             this.totalPlayerHits += 1;
+            if (this.onPlayerHit) this.onPlayerHit(resultado.ricochet);
           }
           hit = true;
           break;

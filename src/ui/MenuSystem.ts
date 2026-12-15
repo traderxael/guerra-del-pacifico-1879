@@ -1,8 +1,9 @@
 import { DOSSIERS } from '../data/historicalData';
+import { DIFFICULTIES, DIFFICULTY_ORDER, Difficulty } from '../core/Difficulty';
 import { BattleId, BattleStats, Faction, QualityPreset } from '../types/game';
 
 export interface MenuCallbacks {
-  onStartBattle: (battle: BattleId, faction: Faction) => void;
+  onStartBattle: (battle: BattleId, faction: Faction, difficulty: Difficulty) => void;
   onPreviewCinematic: (battle: BattleId, faction: Faction) => void;
   onResume: () => void;
   onReturnToMenu: () => void;
@@ -27,6 +28,7 @@ export class MenuSystem {
   private root = document.getElementById('menu-root')!;
   private selectedBattle: BattleId = 'iquique';
   private selectedFaction: Faction = 'chile';
+  private selectedDifficulty: Difficulty = 'medium';
   private callbacks: MenuCallbacks;
   private isMuted = false;
   private quality: QualityPreset = 'high';
@@ -121,6 +123,19 @@ export class MenuSystem {
           </div>
         </div>
 
+        <div class="difficulty-block">
+          <div class="section-label">3. DIFICULTAD</div>
+          <div class="difficulty-options">
+            ${DIFFICULTY_ORDER.map(
+              (d) => `
+              <button type="button" class="difficulty-card ${this.selectedDifficulty === d ? 'selected' : ''}" data-difficulty="${d}">
+                <span class="difficulty-name">${DIFFICULTIES[d].label}</span>
+                <span class="difficulty-desc">${DIFFICULTIES[d].desc}</span>
+              </button>`
+            ).join('')}
+          </div>
+        </div>
+
         <div class="menu-actions">
           <div style="display:flex;gap:10px;flex-wrap:wrap;">
             <button type="button" class="btn-ghost" id="btn-toggle-audio">Audio: ${this.isMuted ? 'Silenciado' : 'Activo'}</button>
@@ -149,6 +164,13 @@ export class MenuSystem {
       });
     });
 
+    this.root.querySelectorAll('[data-difficulty]').forEach((el) => {
+      el.addEventListener('click', () => {
+        this.selectedDifficulty = (el as HTMLElement).dataset.difficulty as Difficulty;
+        this.showMainMenu();
+      });
+    });
+
     this.root.querySelector('#btn-toggle-audio')?.addEventListener('click', () => {
       this.isMuted = this.callbacks.onToggleMute();
       this.showMainMenu();
@@ -169,7 +191,7 @@ export class MenuSystem {
 
     this.root.querySelector('#btn-launch-direct')?.addEventListener('click', () => {
       this.hide();
-      this.callbacks.onStartBattle(this.selectedBattle, this.selectedFaction);
+      this.callbacks.onStartBattle(this.selectedBattle, this.selectedFaction, this.selectedDifficulty);
     });
   }
 
@@ -265,7 +287,7 @@ export class MenuSystem {
     this.root.querySelector('#btn-back-menu')?.addEventListener('click', () => this.showMainMenu());
     this.root.querySelector('#btn-deploy-battle')?.addEventListener('click', () => {
       this.hide();
-      this.callbacks.onStartBattle(this.selectedBattle, this.selectedFaction);
+      this.callbacks.onStartBattle(this.selectedBattle, this.selectedFaction, this.selectedDifficulty);
     });
   }
 
@@ -357,11 +379,11 @@ export class MenuSystem {
     this.root.querySelector('#btn-res-swap')?.addEventListener('click', () => {
       this.selectedFaction = stats.faction === 'chile' ? 'peru' : 'chile';
       this.hide();
-      this.callbacks.onStartBattle(stats.battle, this.selectedFaction);
+      this.callbacks.onStartBattle(stats.battle, this.selectedFaction, this.selectedDifficulty);
     });
     this.root.querySelector('#btn-res-again')?.addEventListener('click', () => {
       this.hide();
-      this.callbacks.onStartBattle(stats.battle, stats.faction);
+      this.callbacks.onStartBattle(stats.battle, stats.faction, this.selectedDifficulty);
     });
   }
 
