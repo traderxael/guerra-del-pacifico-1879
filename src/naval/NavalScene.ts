@@ -44,6 +44,11 @@ export class NavalScene implements ActiveScene {
   private audio: AudioEngine;
   private cinematics: CinematicDirector;
   private callbacks: NavalSceneCallbacks;
+  private pratRoot: THREE.Group | null = null;
+  private pratMixer: THREE.AnimationMixer | null = null;
+  private pratActions: Record<string, THREE.AnimationAction> = {};
+  private activePratAction: THREE.AnimationAction | null = null;
+  private pratAboardHuascar = false;
 
   private keys = new Set<string>();
   private camYaw = 0.55;
@@ -119,6 +124,26 @@ export class NavalScene implements ActiveScene {
       const esmeralda = new ShipController(ESMERALDA_CFG, assets, new THREE.Vector3(145, 0, 115), Math.PI * 0.28);
       this.ships.push(this.huascar, esmeralda);
       this.scene.add(this.huascar.root, esmeralda.root);
+
+      const prat = assets.cloneRigged('arturo_prat');
+      this.pratRoot = new THREE.Group();
+      this.pratRoot.name = 'ArturoPrat';
+      this.pratRoot.add(prat.scene);
+      const pratBounds = new THREE.Box3().setFromObject(prat.scene);
+      const pratHeight = pratBounds.getSize(new THREE.Vector3()).y;
+      prat.scene.scale.setScalar(1.78 / Math.max(pratHeight, 0.01));
+      const scaledPratBounds = new THREE.Box3().setFromObject(prat.scene);
+      prat.scene.position.y -= scaledPratBounds.min.y;
+      // Puesto canonico de Prat: el puente de la Esmeralda, su buque, en Iquique (21-may-1879).
+      this.pratRoot.position.set(2.2, 2.75, 10.5);
+      esmeralda.model.add(this.pratRoot);
+
+      this.pratMixer = new THREE.AnimationMixer(prat.scene);
+      for (const clip of prat.animations) {
+        this.pratActions[clip.name] = this.pratMixer.clipAction(clip);
+      }
+      this.playPratAnimation('Idle');
+
       this.playerShip = playerFaction === 'peru' ? this.huascar : esmeralda;
       this.enemyShip = playerFaction === 'peru' ? esmeralda : this.huascar;
       this.primaryEnemyTarget = esmeralda;
@@ -290,7 +315,41 @@ export class NavalScene implements ActiveScene {
         : '¡Rechazar el abordaje chileno en cubierta!'
     );
     this.pushEvent('¡Acción de abordaje en curso!');
+    // Canonico: al abordaje chileno, Prat salta a la cubierta del Huascar.
+    if (this.playerFaction === 'chile' && this.battle === 'iquique') {
+      this.transferPratAboardHuascar(target);
+    }
     this.playRamCinematic(target);
+  }
+
+  /**
+   * Salto de Prat a la cubierta del Huascar al ordenar el abordaje, como en
+   * Iquique (21-may-1879): deja el puente de la Esmeralda y cae sobre la
+   * cubierta del monitor enemigo, apoyado sobre la superficie real del modelo.
+   */
+  private transferPratAboardHuascar(target: ShipController): void {
+    if (!this.pratRoot || this.pratAboardHuascar) return;
+    this.pratAboardHuascar = true;
+    const ship = target.model;
+    ship.attach(this.pratRoot);
+    ship.updateWorldMatrix(true, true);
+    const root = this.pratRoot;
+    const worldPoint = ship.localToWorld(new THREE.Vector3(2.2, 0, 10.5));
+    const raycaster = new THREE.Raycaster(
+      worldPoint.clone().setY(worldPoint.y + 80),
+      new THREE.Vector3(0, -1, 0)
+    );
+    const hits = raycaster.intersectObjects(
+      ship.children.filter((child) => child !== root),
+      true
+    );
+    if (hits.length > 0) {
+      const deckLocal = ship.worldToLocal(hits[0].point.clone());
+      root.position.set(deckLocal.x, deckLocal.y, deckLocal.z);
+    } else {
+      root.position.set(2.2, 2.75, 10.5);
+    }
+    this.playPratAnimation('Run');
   }
 
   private getActiveEnemyTarget(): ShipController {
@@ -308,6 +367,7 @@ export class NavalScene implements ActiveScene {
     const hPos = this.huascar.root.position;
     const ePos = this.primaryEnemyTarget.root.position;
     const mid = hPos.clone().lerp(ePos, 0.5);
+    const pratPos = this.pratRoot?.getWorldPosition(new THREE.Vector3()) ?? ePos.clone().add(new THREE.Vector3(0, 3, 0));
 
     const seq: CinematicSequence = {
       id: 'iquique_intro',
@@ -373,13 +433,13 @@ export class NavalScene implements ActiveScene {
         {
           durationSec: 4.5,
           posCurve: new THREE.CatmullRomCurve3([
-            ePos.clone().add(new THREE.Vector3(-45, 10, 35)),
-            ePos.clone().add(new THREE.Vector3(30, 12, 30)),
+            pratPos.clone().add(new THREE.Vector3(-8, 4, 10)),
+            pratPos.clone().add(new THREE.Vector3(8, 4, 8)),
             mid.clone().add(new THREE.Vector3(55, 22, 15)),
           ]),
           lookCurve: new THREE.CatmullRomCurve3([
-            ePos.clone().add(new THREE.Vector3(0, 5, 0)),
-            ePos.clone().add(new THREE.Vector3(0, 4, 0)),
+            pratPos.clone().add(new THREE.Vector3(0, 1.25, 0)),
+            pratPos.clone().add(new THREE.Vector3(0, 1.25, 0)),
             mid.clone().add(new THREE.Vector3(0, 3, 0)),
           ]),
           fovStart: 44,
@@ -408,12 +468,20 @@ export class NavalScene implements ActiveScene {
           },
         },
         {
+          atSec: 5.0,
+          action: () => this.playPratAnimation('Salute'),
+        },
+        {
           atSec: 6.2,
           action: () => {
             const splashPos = mid.clone().add(new THREE.Vector3(18, 0, -14));
             this.vfx.spawnWaterSplash(splashPos, true);
             this.audio.playCannonBoom('heavy300', 80);
           },
+        },
+        {
+          atSec: 9.4,
+          action: () => this.playPratAnimation('Idle'),
         },
       ],
       onComplete: () => {
@@ -579,6 +647,7 @@ export class NavalScene implements ActiveScene {
       onComplete: () => {
         this.camera.fov = 50;
         this.camera.updateProjectionMatrix();
+        if (this.pratAboardHuascar) this.playPratAnimation('Idle');
       },
     });
   }
@@ -712,6 +781,7 @@ export class NavalScene implements ActiveScene {
   public update(dt: number, elapsed: number): void {
     this.ocean.update(elapsed);
     this.wakes.update(dt);
+    this.pratMixer?.update(dt);
     this.ramCinematicCooldown = Math.max(0, this.ramCinematicCooldown - dt);
     this.boardingCooldown = Math.max(0, this.boardingCooldown - dt);
     if (this.statusBannerTimer > 0) {
@@ -814,6 +884,22 @@ export class NavalScene implements ActiveScene {
     }
   }
 
+  private playPratAnimation(name: string): void {
+    const action = this.pratActions[name];
+    if (!action || action === this.activePratAction) return;
+    if (this.activePratAction) this.activePratAction.fadeOut(0.2);
+    action.reset().setEffectiveWeight(1);
+    if (name === 'Salute') {
+      action.setLoop(THREE.LoopOnce, 1);
+      action.clampWhenFinished = true;
+    } else {
+      action.setLoop(THREE.LoopRepeat, Infinity);
+      action.clampWhenFinished = false;
+    }
+    action.fadeIn(0.2).play();
+    this.activePratAction = action;
+  }
+
   public applyQuality(q: QualityPreset): void {
     const size = q === 'high' ? 2048 : q === 'medium' ? 1024 : 512;
     this.sunLight.shadow.mapSize.set(size, size);
@@ -823,6 +909,10 @@ export class NavalScene implements ActiveScene {
 
   public dispose(): void {
     this.audio.stopAmbience();
+    this.pratMixer?.stopAllAction();
+    this.pratMixer = null;
+    this.pratActions = {};
+    this.activePratAction = null;
     for (const [t, e, fn] of this.listeners) {
       t.removeEventListener(e, fn);
     }

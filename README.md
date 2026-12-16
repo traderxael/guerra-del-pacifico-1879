@@ -46,6 +46,7 @@ Todos los activos principales se modelan, texturizan (mapas PBR Albedo/Roughness
 - **`huascar.glb`**: Monitor blindado de bajo francobordo con espolón de proa, **Torre Coles** giratoria independiente con dos cañones Armstrong de 300 lb, torre de mando hexagonal, chimenea, arboladura de bergantín, hélice, timón y bandera peruana animada (`FlagWave`).
 - **`esmeralda.glb`**: Corbeta de madera con banda blanca de troneras, 12 cañones laterales (6 por banda), 3 mástiles de bricbarca con velamen, bauprés y bandera chilena animada (`FlagWave`).
 - **`soldier_chile.glb` y `soldier_peru.glb`**: Soldados con uniformes históricos de campaña de 1879–1880, esqueleto de 21 huesos (`Armature`) y **9 clips animados** (`Idle`, `Walk`, `Run`, `Aim`, `Fire`, `Reload`, `BayonetCharge`, `Death`, `Salute`).
+- **`arturo_prat.glb`**: Arturo Prat, oficial naval chileno con esqueleto de 21 huesos y clips `Idle`, `Walk`, `Run` y `Salute`; aparece en primer plano durante la cinemática inicial de Iquique.
 - **`rifle_comblain.glb` y `rifle_chassepot.glb`**: Viewmodels de 1.ª persona con brazos, puños y manos uniformados (`FP_Arm_*`, `FP_Hand_*`, hueso `Hand_R`), miras metálicas alineadas y 4 animaciones mecánicas (`Idle`, `Fire`, `Reload` con bloque descendente/cerrojo + cartucho de latón, `BayonetThrust`).
 - **`cannon_parrott.glb` y `fort_props.glb`**: Cañón de fortaleza Parrott con retroceso animado (`FireRecoil`), parapetos de sacos de arena, gaviones (`Gabion_Cluster`), caballos de frisa (`Cheval_De_Frise`), revestimientos de trinchera (`Trench_Revetment`), cajones de munición, barriles de pólvora, polvorines minados y asta de bandera del Morro con pabellones intercambiables.
 
@@ -134,6 +135,7 @@ npm run assets:build
 │   ├── common_pbr.py        # Generación procedural de texturas PBR y exportación GLB
 │   ├── build_ships.py       # Huáscar, Corbeta Esmeralda y Blindado Almirante Cochrane
 │   ├── build_soldiers.py    # Soldados con Armature de 21 huesos y 9 animaciones
+│   ├── build_arturo_prat.py # Arturo Prat con uniforme naval y clips Idle/Walk/Run/Salute
 │   ├── build_weapons_props.py # Comblain/Chassepot (con manos 1P), Parrott y fortificaciones
 │   └── verify_assets.py     # Auditoría automática y renders de QA
 ├── public/models/           # Activos 3D .glb listos para Three.js
