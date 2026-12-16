@@ -5,6 +5,7 @@
 import {
   ALACRAN_ISLAND,
   ARICA_CITY,
+  ARICA_TERRAIN,
   AZAPA_PATH,
   FORT_HILLS,
   LLUTA_PATH,
@@ -250,4 +251,47 @@ export function aricaNormalAt(x: number, z: number): { x: number; y: number; z: 
   const nz = hD - hU;
   const len = Math.hypot(nx, ny, nz) || 1;
   return { x: nx / len, y: ny / len, z: nz / len };
+}
+
+export interface HeightfieldGrid {
+  readonly minX: number;
+  readonly minZ: number;
+  readonly stepX: number;
+  readonly stepZ: number;
+  readonly nx: number;
+  readonly nz: number;
+  readonly data: Float32Array;
+}
+
+/** Precalcula una grilla regular sobre ARICA_TERRAIN para muestreo O(1) bilineal. */
+export function createAricaHeightGrid(): HeightfieldGrid {
+  const { minX, maxX, minZ, maxZ, segX, segZ } = ARICA_TERRAIN;
+  const nx = segX + 1;
+  const nz = segZ + 1;
+  const stepX = (maxX - minX) / segX;
+  const stepZ = (maxZ - minZ) / segZ;
+  const data = new Float32Array(nx * nz);
+  for (let j = 0; j < nz; j++) {
+    const z = minZ + j * stepZ;
+    const row = j * nx;
+    for (let i = 0; i < nx; i++) {
+      data[row + i] = aricaHeightAt(minX + i * stepX, z);
+    }
+  }
+  return { minX, minZ, stepX, stepZ, nx, nz, data };
+}
+
+export function sampleHeightGrid(grid: HeightfieldGrid, x: number, z: number): number {
+  const fx = clamp((x - grid.minX) / grid.stepX, 0, grid.nx - 1.0001);
+  const fz = clamp((z - grid.minZ) / grid.stepZ, 0, grid.nz - 1.0001);
+  const ix = Math.floor(fx);
+  const iz = Math.floor(fz);
+  const tx = fx - ix;
+  const tz = fz - iz;
+  const i00 = iz * grid.nx + ix;
+  const h00 = grid.data[i00];
+  const h10 = grid.data[i00 + 1];
+  const h01 = grid.data[i00 + grid.nx];
+  const h11 = grid.data[i00 + grid.nx + 1];
+  return (h00 * (1 - tx) + h10 * tx) * (1 - tz) + (h01 * (1 - tx) + h11 * tx) * tz;
 }

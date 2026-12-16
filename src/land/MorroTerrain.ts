@@ -18,8 +18,11 @@ import {
   azapaDistAt,
   cityPadMaskAt,
   clamp,
+  createAricaHeightGrid,
   llutaDistAt,
+  sampleHeightGrid,
   smoothstep,
+  type HeightfieldGrid,
 } from './arica/AricaHeightfield';
 import { ColliderSet } from './arica/AricaColliders';
 import { buildAricaCity } from './arica/AricaCity';
@@ -51,9 +54,11 @@ export class MorroTerrain implements LandTerrain {
   private roots: THREE.Object3D[] = [];
   private disposables: { dispose(): void }[] = [];
   private scene: THREE.Scene;
+  private readonly heightGrid: HeightfieldGrid;
 
   constructor(scene: THREE.Scene, assets: AssetManager) {
     this.scene = scene;
+    this.heightGrid = createAricaHeightGrid();
 
     this.terrainMesh = this.buildTerrainMesh();
     scene.add(this.terrainMesh);
@@ -96,7 +101,7 @@ export class MorroTerrain implements LandTerrain {
   }
 
   public getHeightAt(x: number, z: number): number {
-    return aricaHeightAt(x, z);
+    return sampleHeightGrid(this.heightGrid, x, z);
   }
 
   public getNormalAt(x: number, z: number): THREE.Vector3 {
@@ -110,9 +115,9 @@ export class MorroTerrain implements LandTerrain {
    */
   public resolveMovement(from: THREE.Vector3, to: THREE.Vector3, radius = 0.45): void {
     const b = this.worldBounds;
-    const hFrom = aricaHeightAt(from.x, from.z);
+    const hFrom = this.getHeightAt(from.x, from.z);
     const canStep = (tx: number, tz: number): boolean => {
-      const ht = aricaHeightAt(tx, tz);
+      const ht = this.getHeightAt(tx, tz);
       if (ht < ARICA_MIN_LAND_Y) return false;
       const dist = Math.hypot(tx - from.x, tz - from.z);
       if (dist < 1e-4) return true;
@@ -139,7 +144,7 @@ export class MorroTerrain implements LandTerrain {
     this.colliders.resolveCircle(to, radius);
 
     // Si el empuje sacó al móvil del terreno pisable o de los límites, se revierte.
-    const after = aricaHeightAt(to.x, to.z);
+    const after = this.getHeightAt(to.x, to.z);
     if (
       after < ARICA_MIN_LAND_Y ||
       to.x < b.minX ||
