@@ -9,6 +9,7 @@ if (-not (Test-Path $Blender)) {
 $Scripts = @(
   "assets\blender\build_ships.py",
   "assets\blender\build_soldiers.py",
+  "assets\blender\export_arturo_prat_recon.py",
   "assets\blender\build_weapons_props.py",
   "assets\blender\verify_assets.py"
 )

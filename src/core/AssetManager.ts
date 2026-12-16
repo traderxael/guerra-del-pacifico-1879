@@ -6,6 +6,7 @@ export type ModelKey =
   | 'huascar'
   | 'esmeralda'
   | 'cochrane'
+  | 'arturo_prat'
   | 'soldier_chile'
   | 'soldier_peru'
   | 'rifle_comblain'
@@ -17,6 +18,7 @@ const MODEL_FILES: Record<ModelKey, string> = {
   huascar: 'models/huascar.glb',
   esmeralda: 'models/esmeralda.glb',
   cochrane: 'models/cochrane.glb',
+  arturo_prat: 'models/arturo_prat.glb',
   soldier_chile: 'models/soldier_chile.glb',
   soldier_peru: 'models/soldier_peru.glb',
   rifle_comblain: 'models/rifle_comblain.glb',

@@ -285,6 +285,41 @@ def _generate_maps(kind: str, size: int = 256):
         rough = 0.84 + n2 * 0.08
         metal = np.zeros_like(n1)
         height = n1 * 0.18
+    elif kind == "painted_white":
+        streak = np.clip((n2 - 0.56) * 2.2, 0.0, 1.0)
+        base = np.zeros((size, size, 3), dtype=np.float32)
+        base[..., 0] = 0.80 + n1 * 0.05 - streak * 0.11
+        base[..., 1] = 0.79 + n1 * 0.05 - streak * 0.13
+        base[..., 2] = 0.74 + n1 * 0.04 - streak * 0.15
+        rough = 0.50 + n1 * 0.20 + streak * 0.22
+        metal = np.zeros_like(n1)
+        height = n1 * 0.12 + streak * 0.15
+    elif kind == "ochre_paint":
+        streak = np.clip((n1 - 0.5) * 2.0, 0.0, 1.0)
+        base = np.zeros((size, size, 3), dtype=np.float32)
+        base[..., 0] = 0.70 + n2 * 0.07 - streak * 0.06
+        base[..., 1] = 0.46 + n2 * 0.06 - streak * 0.06
+        base[..., 2] = 0.11 + n2 * 0.03
+        rough = 0.48 + n1 * 0.20
+        metal = np.zeros_like(n1)
+        height = n1 * 0.10
+    elif kind == "tarred_rope":
+        twist = np.sin((u * 9.0 + v * 36.0) * math.pi * 2.0) * 0.5 + 0.5
+        base = np.zeros((size, size, 3), dtype=np.float32)
+        base[..., 0] = 0.085 + twist * 0.035 + n1 * 0.020
+        base[..., 1] = 0.070 + twist * 0.028 + n1 * 0.017
+        base[..., 2] = 0.050 + twist * 0.020 + n1 * 0.012
+        rough = 0.88 + n2 * 0.08
+        metal = np.zeros_like(n1)
+        height = twist * 0.45 + n1 * 0.20
+    elif kind == "glass_pane":
+        base = np.zeros((size, size, 3), dtype=np.float32)
+        base[..., 0] = 0.035 + n1 * 0.030
+        base[..., 1] = 0.055 + n1 * 0.035
+        base[..., 2] = 0.075 + n1 * 0.040
+        rough = 0.10 + n1 * 0.12
+        metal = np.full_like(n1, 0.55)
+        height = n1 * 0.04
     else:
         base = np.full((size, size, 3), 0.5, dtype=np.float32)
         rough = np.full((size, size), 0.6, dtype=np.float32)

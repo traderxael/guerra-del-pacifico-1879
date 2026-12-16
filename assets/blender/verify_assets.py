@@ -28,6 +28,10 @@ EXPECTED = {
         "nodes": ["Casemate_Armor", "Port_Guns", "Starboard_Guns", "Smokestack_Tip", "Rudder", "Propeller"],
         "anims": ["FlagWave"],
     },
+    "arturo_prat.glb": {
+        "nodes": ["ArturoPrat", "Hips", "WeaponSocket"],
+        "anims": ["Idle", "Walk", "Run", "Salute"],
+    },
     "soldier_chile.glb": {
         "nodes": ["Soldier_chile", "WeaponSocket"],
         "anims": ["Idle", "Walk", "Run", "Aim", "Fire", "Reload", "BayonetCharge", "Death", "Salute"],
