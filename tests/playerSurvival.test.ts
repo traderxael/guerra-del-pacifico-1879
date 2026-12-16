@@ -87,4 +87,25 @@ describe('supervivencia terrestre', () => {
     get('game-canvas').dispatchEvent(Object.assign(new Event('mousedown'), { button: 0 }));
     expect(shots).toHaveLength(1);
   });
+  it('soporta jump buffer/coyote time y reinicia velocidad planar al soltar o reaparecer', () => {
+    const { player, camera, win } = makePlayer();
+    key(win, 'KeyW', 'keydown');
+    player.update(0.1, camera);
+    expect(player.speedNorm).toBeGreaterThan(0);
+
+    key(win, 'Space', 'keydown');
+    key(win, 'Space', 'keyup');
+    player.update(0.05, camera);
+    expect(player.position.y).toBeGreaterThan(0);
+
+    key(win, 'KeyW', 'keyup');
+    for (let i = 0; i < 15; i++) player.update(0.1, camera);
+    expect(player.speedNorm).toBe(0);
+
+    key(win, 'KeyW', 'keydown');
+    player.update(0.1, camera);
+    expect(player.speedNorm).toBeGreaterThan(0);
+    player.respawn(player.position.clone(), 0);
+    expect(player.speedNorm).toBe(0);
+  });
 });
