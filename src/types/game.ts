@@ -76,6 +76,10 @@ export interface FortSectorState {
   distanceMeters: number;
   x: number;
   z: number;
+  screenX: number;
+  screenY: number;
+  onScreen: boolean;
+  offAngleDeg: number;
 }
 
 export interface LandHudState {
@@ -101,6 +105,8 @@ export interface LandHudState {
   perspective: CameraPerspective;
   isAiming: boolean;
   isCrouching: boolean;
+  isSprinting: boolean;
+  speedNorm: number;
   squadOrder: SquadOrder;
   squadAlive: number;
   allyTickets: number;

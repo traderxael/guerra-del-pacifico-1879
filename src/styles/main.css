@@ -714,6 +714,7 @@ body,
 .assist-control input { width: 20px; height: 20px; accent-color: #c8a258; }
 .assist-control p { margin: 4px 0; font-size: 12px; color: var(--parchment-muted); }
 .assist-control :focus-visible, .deployment-card button:focus-visible { outline: 2px solid #e9c47d; outline-offset: 4px; }
+.hud-land .mission-objective { top: 122px; }
 .mission-objective { position: absolute; top: 96px; left: 50%; transform: translateX(-50%); width: min(560px, 48vw); text-align: center; line-height: 1.45; }
 .mission-objective [data-ref="objective"] { color: var(--brass-bright); font-size: 14px; font-weight: 700; }
 .mission-objective [data-ref="captureStatus"] { font-size: 12px; padding-top: 4px; }
@@ -726,7 +727,215 @@ body,
 @media (max-width: 1150px) {
   .hud-land .compass-bar { left: 224px; transform: none; width: calc(100vw - 450px); }
   .hud-land .ticket-row { top: 196px; right: 18px; width: 212px; flex-direction: column; gap: 8px; }
-  .mission-objective { left: 224px; transform: none; width: calc(100vw - 250px); }
+  .hud-land .mission-objective { left: 224px; top: 126px; transform: none; width: calc(100vw - 450px); }
+}
+
+/* Brújula deslizante */
+.compass-viewport {
+  position: relative;
+  width: 100%;
+  height: 22px;
+  overflow: hidden;
+  margin-bottom: 4px;
+  border-bottom: 1px solid var(--brass-dim);
+  mask-image: linear-gradient(90deg, transparent, #000 14%, #000 86%, transparent);
+  -webkit-mask-image: linear-gradient(90deg, transparent, #000 14%, #000 86%, transparent);
+}
+
+.compass-track {
+  position: relative;
+  height: 100%;
+  width: 2160px;
+  will-change: transform;
+}
+
+.compass-tick {
+  position: absolute;
+  top: 0;
+  transform: translateX(-50%);
+  font-family: var(--font-mono);
+  font-size: 10px;
+  color: var(--parchment-muted);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  line-height: 1;
+}
+
+.compass-tick i {
+  display: block;
+  width: 1px;
+  height: 5px;
+  background: var(--brass-dim);
+  margin-bottom: 2px;
+}
+
+.compass-tick.major {
+  color: var(--brass-bright);
+  font-weight: 700;
+}
+
+.compass-tick.major i {
+  height: 8px;
+  background: var(--brass);
+}
+
+.compass-needle {
+  position: absolute;
+  left: 50%;
+  top: 0;
+  bottom: 0;
+  width: 2px;
+  transform: translateX(-50%);
+  background: var(--brass-bright);
+  box-shadow: 0 0 6px rgba(231, 199, 127, 0.7);
+}
+
+/* Retícula dinámica y hitmarker */
+.crosshair-wrap {
+  --gap: 7px;
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  width: 0;
+  height: 0;
+}
+
+.ch-tick {
+  position: absolute;
+  background: rgba(236, 226, 207, 0.88);
+  box-shadow: 0 0 2px rgba(0, 0, 0, 0.85);
+}
+
+.ch-t, .ch-b { width: 2px; height: 7px; left: -1px; }
+.ch-t { bottom: var(--gap); }
+.ch-b { top: var(--gap); }
+.ch-l, .ch-r { height: 2px; width: 7px; top: -1px; }
+.ch-l { right: var(--gap); }
+.ch-r { left: var(--gap); }
+
+.ch-dot {
+  position: absolute;
+  width: 2px;
+  height: 2px;
+  left: -1px;
+  top: -1px;
+  background: var(--brass-bright);
+}
+
+.hitmarker {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: 24px;
+  height: 24px;
+  transform: translate(-50%, -50%) scale(0.7);
+  opacity: 0;
+  transition: opacity 0.1s ease, transform 0.1s ease;
+}
+
+.hitmarker.show {
+  opacity: 0.95;
+  transform: translate(-50%, -50%) scale(1);
+}
+
+.hitmarker span {
+  position: absolute;
+  width: 7px;
+  height: 2px;
+  background: #fff;
+  box-shadow: 0 0 3px #000;
+}
+
+.hitmarker.kill span {
+  background: var(--brass-bright);
+}
+
+.hitmarker span:nth-child(1) { top: 4px; left: 2px; transform: rotate(45deg); }
+.hitmarker span:nth-child(2) { top: 4px; right: 2px; transform: rotate(-45deg); }
+.hitmarker span:nth-child(3) { bottom: 4px; left: 2px; transform: rotate(-45deg); }
+.hitmarker span:nth-child(4) { bottom: 4px; right: 2px; transform: rotate(45deg); }
+
+/* Barra de recarga */
+.reload-track {
+  height: 4px;
+  margin: 4px 0 6px;
+  background: rgba(255, 255, 255, 0.12);
+  border: 1px solid var(--brass-dim);
+}
+
+.reload-fill {
+  height: 100%;
+  width: 0%;
+  background: linear-gradient(90deg, var(--brass), var(--brass-bright));
+}
+
+/* Marcador 3D del objetivo actual */
+.obj-markers {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+}
+
+.obj-marker {
+  position: absolute;
+  transform: translate(-50%, -50%);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  text-shadow: 0 1px 4px #000;
+}
+
+.obj-diamond {
+  width: 11px;
+  height: 11px;
+  transform: rotate(45deg);
+  border: 2px solid var(--brass-bright);
+  background: rgba(12, 16, 22, 0.72);
+}
+
+.obj-marker.chile .obj-diamond { border-color: #5c96db; }
+.obj-marker.peru .obj-diamond { border-color: #df5d68; }
+
+.obj-arrow {
+  position: absolute;
+  top: 5px;
+  left: 50%;
+  width: 0;
+  height: 0;
+  border-left: 5px solid transparent;
+  border-right: 5px solid transparent;
+  border-bottom: 8px solid var(--brass-bright);
+}
+
+.obj-marker.on-screen .obj-arrow {
+  display: none;
+}
+
+.obj-name {
+  font-family: var(--font-display);
+  font-size: 10px;
+  letter-spacing: 0.08em;
+  color: var(--parchment);
+  white-space: nowrap;
+}
+
+.obj-dist {
+  font-family: var(--font-mono);
+  font-size: 10px;
+  color: var(--brass-bright);
+}
+
+.hud-bottom-left.critical {
+  border-color: var(--danger);
+  animation: criticalPulse 0.9s ease-in-out infinite;
+}
+
+@keyframes criticalPulse {
+  0%, 100% { box-shadow: 0 8px 24px rgba(0, 0, 0, 0.5), 0 0 0 0 rgba(212, 66, 59, 0.45); }
+  50% { box-shadow: 0 8px 24px rgba(0, 0, 0, 0.5), 0 0 16px 2px rgba(212, 66, 59, 0.65); }
 }
 
 .minimap-wrap {

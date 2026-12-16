@@ -98,14 +98,37 @@ export class HudController {
   }
 
   public updateLand(s: LandHudState): void {
-    if (this.shouldThrottle()) return;
     this.root.classList.remove('hidden');
 
     if (this.mode !== 'land') {
+      const compassTicks: string[] = [];
+      const labels: Record<number, string> = { 0: 'N', 45: 'NE', 90: 'E', 135: 'SE', 180: 'S', 225: 'SO', 270: 'O', 315: 'NO' };
+      for (let pass = 0; pass < 3; pass++) {
+        for (let deg = 0; deg < 360; deg += 15) {
+          const left = pass * 720 + deg * 2;
+          const label = labels[deg] ?? (deg % 45 === 0 ? '' : '·');
+          compassTicks.push(
+            `<span class="compass-tick${label.length > 1 || label === 'N' || label === 'S' ? ' major' : ''}" style="left:${left}px"><i></i>${label}</span>`
+          );
+        }
+      }
       this.build(
         'land',
         `
-        <div class="crosshair" data-ref="crosshair"></div>
+        <div class="obj-markers">
+          <div class="obj-marker" data-ref="objMarker">
+            <span class="obj-arrow" data-ref="objArrow"></span>
+            <span class="obj-diamond"></span>
+            <span class="obj-name" data-ref="objName"></span>
+            <span class="obj-dist" data-ref="objDist"></span>
+          </div>
+        </div>
+        <div class="crosshair-wrap" data-ref="crosshair">
+          <span class="ch-tick ch-t"></span><span class="ch-tick ch-b"></span>
+          <span class="ch-tick ch-l"></span><span class="ch-tick ch-r"></span>
+          <span class="ch-dot"></span>
+        </div>
+        <div class="hitmarker" data-ref="hitmarker"><span></span><span></span><span></span><span></span></div>
         <div class="hit-feedback" data-ref="hitFeedback"></div>
         <div class="damage-arrow" data-ref="damageArrow" aria-hidden="true"></div>
         <div class="mission-objective hud-panel"><div data-ref="objective" role="status" aria-live="polite"></div><div data-ref="captureStatus"></div><small data-ref="combatHelp"></small></div>
@@ -123,6 +146,7 @@ export class HudController {
         </div>
 
         <div class="hud-panel compass-bar">
+          <div class="compass-viewport"><div class="compass-track" data-ref="compassTrack">${compassTicks.join('')}</div><div class="compass-needle"></div></div>
           <div class="compass-heading" data-ref="heading"></div>
           <div class="forts-strip">
             <div class="fort-pill" data-ref="pill0"><span data-ref="fortName0"></span><span style="color:var(--brass);" data-ref="fortDist0"></span></div>
@@ -138,7 +162,7 @@ export class HudController {
 
         <div class="interact-banner" data-ref="interact"></div>
 
-        <div class="hud-panel hud-bottom-left">
+        <div class="hud-panel hud-bottom-left" data-ref="panelLeft">
           <div class="meter-row">
             <div class="meter-label"><span>INTEGRIDAD</span><span data-ref="hpValue"></span></div>
             <div class="meter-track"><div class="meter-fill hp" data-ref="hpFill"></div></div>
@@ -155,6 +179,7 @@ export class HudController {
         <div class="hud-panel hud-bottom-right">
           <div class="weapon-title" data-ref="weaponName"></div>
           <div class="ammo-status" data-ref="ammoStatus"></div>
+          <div class="reload-track" data-ref="reloadTrack"><div class="reload-fill" data-ref="reloadFill"></div></div>
           <div style="font-size:12px;color:var(--parchment-muted);">
             [F] Bayoneta · [H] Vendaje (<span data-ref="bandages"></span>) · [Esc] Pausa
           </div>
@@ -162,6 +187,43 @@ export class HudController {
       `
       );
     }
+
+    // Actualizaciones fluidas por frame: brújula deslizante, retícula dinámica, marcador 3D y flecha de daño
+    const track = this.refs.compassTrack;
+    if (track) {
+      const viewW = track.parentElement?.clientWidth || 340;
+      const tx = Math.round(viewW / 2 - (s.headingDeg + 360) * 2);
+      const v = `translateX(${tx}px)`;
+      if (track.style.transform !== v) track.style.transform = v;
+    }
+
+    const cross = this.refs.crosshair;
+    if (cross) {
+      const showCross = (!s.isAiming && s.perspective === '1p') || s.perspective === '3p';
+      this.setShown('crosshair', showCross);
+      const gap = s.isAiming ? 4 : 7 + s.speedNorm * 14 + (s.ammoState !== 'loaded' ? 2 : 0);
+      cross.style.setProperty('--gap', `${gap.toFixed(1)}px`);
+    }
+
+    const activeFort = s.forts.find((f) => f.id === s.objectiveId);
+    const marker = this.refs.objMarker;
+    if (marker && activeFort) {
+      marker.style.left = `${activeFort.screenX}%`;
+      marker.style.top = `${activeFort.screenY}%`;
+      marker.style.opacity = activeFort.distanceMeters < 12 ? '0.25' : '';
+      this.setClass('objMarker', `obj-marker ${activeFort.owner}${activeFort.onScreen ? ' on-screen' : ''}`);
+      this.setText('objName', activeFort.name);
+      this.setText('objDist', `${activeFort.distanceMeters} m`);
+      const arrow = this.refs.objArrow;
+      if (arrow && !activeFort.onScreen) {
+        arrow.style.transform = `translate(-50%, -50%) rotate(${activeFort.offAngleDeg}deg)`;
+      }
+    }
+
+    this.setShown('damageArrow', s.damageBearing !== null);
+    if (s.damageBearing !== null) this.refs.damageArrow.style.transform = `translate(-50%, -50%) rotate(${s.damageBearing}rad)`;
+
+    if (this.shouldThrottle()) return;
 
     const ammoLabel =
       s.ammoState === 'loaded'
@@ -172,7 +234,7 @@ export class HudController {
         ? `RECARGANDO ${Math.round(s.reloadProgress * 100)}%`
         : 'DESCARGADO — PULSA [R]';
 
-    const healthPct = Math.round(s.health / s.maxHealth * 100);
+    const healthPct = Math.round((s.health / s.maxHealth) * 100);
     this.dmgVig.style.opacity = healthPct < 45 ? String((45 - healthPct) / 55) : '0';
     this.setText('objective', s.objectiveText);
     this.setText('captureStatus', `${s.captureStatus} · OBJETIVO A ${s.objectiveDistance} m`);
@@ -180,8 +242,7 @@ export class HudController {
     this.setText('hitFeedback', s.hitFeedback === 'kill' ? 'BAJA CONFIRMADA' : 'IMPACTO');
     this.setShown('hitFeedback', s.hitFeedback !== '');
     this.setClass('hitFeedback', `hit-feedback ${s.hitFeedback}`);
-    this.setShown('damageArrow', s.damageBearing !== null);
-    if (s.damageBearing !== null) this.refs.damageArrow.style.transform = `translate(-50%, -50%) rotate(${s.damageBearing}rad)`;
+    this.setClass('hitmarker', `hitmarker${s.hitFeedback ? ' show' : ''}${s.hitFeedback === 'kill' ? ' kill' : ''}`);
     const survival = s.respawnRemaining > 0 ? `REAPARECES EN ${Math.ceil(s.respawnRemaining)} s` :
       s.protectionRemaining > 0 ? `DESPLIEGUE PROTEGIDO · ${Math.ceil(s.protectionRemaining)} s` :
       s.health < s.maxHealth && s.health > 0 ? s.recoveryDelay > 0 ? `BUSCA COBERTURA · RECUPERACIÓN EN ${Math.ceil(s.recoveryDelay)} s` : 'RECUPERANDO SALUD' : '';
@@ -189,7 +250,6 @@ export class HudController {
     this.setShown('survivalStatus', survival !== '');
     this.supVig.style.opacity = String(Math.min(0.85, s.suppression * 0.75));
 
-    this.setShown('crosshair', (!s.isAiming && s.perspective === '1p') || s.perspective === '3p');
     this.setShown('minimapWrap', s.minimapVisible);
     if (s.minimapVisible && this.refs.minimapCanvas) {
       this.minimap.drawLand(this.refs.minimapCanvas as HTMLCanvasElement, s);
@@ -219,7 +279,21 @@ export class HudController {
 
     this.setText('hpValue', `${healthPct}% · ${s.health}/${s.maxHealth}`);
     this.setWidth('hpFill', healthPct);
-    this.setText('stamLabel', `ESTAMINA · ${s.isCrouching ? 'AGACHADO' : 'DE PIE'}`);
+    const hpFill = this.refs.hpFill;
+    if (hpFill) {
+      const bucket = healthPct > 50 ? 'ok' : healthPct > 25 ? 'warn' : 'crit';
+      if (hpFill.dataset.bucket !== bucket) {
+        hpFill.dataset.bucket = bucket;
+        hpFill.style.background =
+          bucket === 'ok'
+            ? 'linear-gradient(90deg,#4d8f57,#7fb069)'
+            : bucket === 'warn'
+            ? 'linear-gradient(90deg,#b07c2a,#e0a83e)'
+            : 'linear-gradient(90deg,#a02c26,#d65a4a)';
+      }
+    }
+    this.refs.panelLeft?.classList.toggle('critical', healthPct <= 25 && s.health > 0);
+    this.setText('stamLabel', `ESTAMINA · ${s.isSprinting ? 'ESPRINTANDO' : s.isCrouching ? 'AGACHADO' : 'DE PIE'}`);
     this.setText('stamValue', `${s.stamina}%`);
     this.setWidth('stamFill', s.stamina);
 
@@ -233,6 +307,8 @@ export class HudController {
       'ammoStatus',
       s.ammoState === 'loaded' ? 'var(--brass-bright)' : s.ammoState === 'jammed' ? '#e05d4f' : '#e68c5c'
     );
+    this.setShown('reloadTrack', s.ammoState === 'reloading');
+    this.setWidth('reloadFill', s.reloadProgress * 100);
     this.setText('bandages', String(s.bandages));
   }
 

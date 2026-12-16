@@ -59,6 +59,7 @@ export class LandScene implements ActiveScene {
   private aimTimer = 0;
   private hitTimer = 0;
   private hitKind: '' | 'hit' | 'kill' = '';
+  private readonly tmpProj = new THREE.Vector3();
 
   constructor(
     engine: Engine,
@@ -739,6 +740,8 @@ export class LandScene implements ActiveScene {
 
       // Update Land HUD
       const headingDeg = ((THREE.MathUtils.radToDeg(-this.player.yaw) % 360) + 360) % 360;
+      const fwdX = -Math.sin(this.player.yaw);
+      const fwdZ = -Math.cos(this.player.yaw);
       const inter = this.getNearestInteractable();
       const interactPrompt =
         inter?.kind === 'cannon'
@@ -770,6 +773,8 @@ export class LandScene implements ActiveScene {
         perspective: this.player.perspective,
         isAiming: this.player.isAiming,
         isCrouching: this.player.isCrouching,
+        isSprinting: this.player.isSprintingNow,
+        speedNorm: this.player.speedNorm,
         squadOrder: this.player.squadOrder,
         squadAlive: this.countAliveSoldiers(null, true),
         allyTickets: this.allyTickets,
@@ -781,6 +786,17 @@ export class LandScene implements ActiveScene {
           const dx = f.position.x - this.player.position.x;
           const dz = f.position.z - this.player.position.z;
           const b = ((THREE.MathUtils.radToDeg(Math.atan2(dx, -dz)) % 360) + 360) % 360;
+          this.tmpProj.set(f.position.x, f.position.y + 7, f.position.z).project(this.camera);
+          const behind = this.tmpProj.z > 1;
+          let sx = (this.tmpProj.x * 0.5 + 0.5) * 100;
+          let sy = (-this.tmpProj.y * 0.5 + 0.5) * 100;
+          if (behind) {
+            sx = 100 - sx;
+            sy = 100;
+          }
+          const onScreen = !behind && sx >= -4 && sx <= 104 && sy >= -4 && sy <= 104;
+          const len = Math.hypot(dx, dz) || 1;
+          const rel = Math.atan2((-fwdZ * dx + fwdX * dz) / len, (fwdX * dx + fwdZ * dz) / len);
           return {
             id: f.id,
             name: f.name,
@@ -790,6 +806,10 @@ export class LandScene implements ActiveScene {
             distanceMeters: Math.round(Math.hypot(dx, dz)),
             x: f.position.x,
             z: f.position.z,
+            screenX: THREE.MathUtils.clamp(sx, 3, 97),
+            screenY: THREE.MathUtils.clamp(sy, 8, 92),
+            onScreen,
+            offAngleDeg: Math.round(THREE.MathUtils.radToDeg(rel)),
           };
         }),
         soldiers: this.aiSoldiers
