@@ -42,9 +42,9 @@ Inspirado en simuladores históricos del siglo XIX como *War of Rights*, *Holdfa
 
 ### Pipeline 3D Realista en Blender 5.3 (`assets/blender/`)
 Todos los activos principales se modelan, texturizan (mapas PBR Albedo/Roughness/Metallic/Normal empaquetados) y animan mediante scripts headless en **Blender 5.3**:
-- **`cochrane.glb`**: Fragata blindada chilena de casamata central (*Almirante Cochrane* / *Blanco Encalada*) con 6 cañones Armstrong de 250 lb, espolón, doble chimenea, 3 mástiles, timón, hélice y bandera animada (`FlagWave`).
-- **`huascar.glb`**: Monitor blindado de bajo francobordo con espolón de proa, **Torre Coles** giratoria independiente con dos cañones Armstrong de 300 lb, torre de mando hexagonal, chimenea, arboladura de bergantín, hélice, timón y bandera peruana animada (`FlagWave`).
-- **`esmeralda.glb`**: Corbeta de madera con banda blanca de troneras, 12 cañones laterales (6 por banda), 3 mástiles de bricbarca con velamen, bauprés y bandera chilena animada (`FlagWave`).
+- **`cochrane.glb`**: Fragata blindada chilena de casamata central (*Almirante Cochrane* / *Blanco Encalada*) con casco de hierro remachado y cinturón blindado, espolón, casamata con troneras y portas blindadas batientes, 6 cañones Armstrong de 250 lb (3 por banda), puente de mando blanco con rueda y telégrafo, doble chimenea ocre con coronas de latón, 3 mástiles con cofas de combate, velas aferradas, jarcias y obenques, bauprés, botes en pescantes, anclas y cadenas, nombre «COCHRANE» en latón en el espejo de popa, hélice de bronce y timón tras la hélice con marco de popa, y bandera chilena animada (`FlagWave`).
+- **`huascar.glb`**: Monitor blindado de bajo francobordo con espolón de proa, **Torre Coles** giratoria independiente con dos cañones Armstrong de 300 lb y portas blindadas, torre de mando hexagonal, chimenea ocre con corona de latón, arboladura de bergantín con cofas blindadas, jarcias, obenques y velas aferradas, botes, anclas, cabrestante, barandillas, faroles de popa, hélice de bronce y timón tras la hélice con marco de popa, y bandera peruana animada (`FlagWave`).
+- **`esmeralda.glb`**: Corbeta de madera con casco negro y forro de cobre, banda blanca de troneras con tapas abiertas y 12 cañones laterales (6 por banda), galería de popa y mascarón dorado, bauprés con botalón y martingala, 3 mástiles de bricbarca con velas desplegadas, jarcias y obenques, chimenea ocre, rueda de timón, bitácora, campana, botes en pescantes, anclas y cadenas, hélice de bronce y timón tras la hélice con marco de popa, y bandera chilena animada (`FlagWave`).
 - **`soldier_chile.glb` y `soldier_peru.glb`**: Soldados con uniformes históricos de campaña de 1879–1880, esqueleto de 21 huesos (`Armature`) y **9 clips animados** (`Idle`, `Walk`, `Run`, `Aim`, `Fire`, `Reload`, `BayonetCharge`, `Death`, `Salute`).
 - **`arturo_prat.glb`**: Arturo Prat, oficial naval chileno con esqueleto de 21 huesos y clips `Idle`, `Walk`, `Run` y `Salute`; aparece en primer plano durante la cinemática inicial de Iquique.
 - **`rifle_comblain.glb` y `rifle_chassepot.glb`**: Viewmodels de 1.ª persona con brazos, puños y manos uniformados (`FP_Arm_*`, `FP_Hand_*`, hueso `Hand_R`), miras metálicas alineadas y 4 animaciones mecánicas (`Idle`, `Fire`, `Reload` con bloque descendente/cerrojo + cartucho de latón, `BayonetThrust`).
@@ -134,6 +134,7 @@ npm run assets:build
 ├── assets/blender/          # Scripts Python headless para Blender 5.3 + QA visual
 │   ├── common_pbr.py        # Generación procedural de texturas PBR y exportación GLB
 │   ├── build_ships.py       # Huáscar, Corbeta Esmeralda y Blindado Almirante Cochrane
+│   ├── ship_kit.py          # Kit procedural de jarcias, velas, armas y accesorios navales
 │   ├── build_soldiers.py    # Soldados con Armature de 21 huesos y 9 animaciones
 │   ├── build_arturo_prat.py # Arturo Prat con uniforme naval y clips Idle/Walk/Run/Salute
 │   ├── build_weapons_props.py # Comblain/Chassepot (con manos 1P), Parrott y fortificaciones
