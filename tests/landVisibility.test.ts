@@ -30,3 +30,33 @@ it('un obstaculo detras del soldado no borra un impacto anterior', () => {
   combat.update(0.05, terrain, [target], vfxStub as never, audioStub as never, new THREE.Vector3());
   expect(health).toBe(42); expect(combat.playerHits).toBe(1);
 });
+it('reutiliza balas del pool sin fugas ni arrastrar origen previo', () => {
+  const scene = new THREE.Scene();
+  const terrain = flatTerrain();
+  const combat = new LandCombatSystem(scene);
+  const initialMeshes = scene.children.length;
+  expect(initialMeshes).toBe(48);
+
+  const origins: THREE.Vector3[] = [];
+  const target = {
+    id: 'enemy',
+    faction: 'peru' as const,
+    alive: true,
+    isCrouching: false,
+    position: new THREE.Vector3(0, 0, -5),
+    takeDamage: (_d: number, _head: boolean, src?: THREE.Vector3) => {
+      if (src) origins.push(src.clone());
+    },
+  };
+
+  for (let i = 0; i < 60; i++) {
+    combat.spawnBullet(new THREE.Vector3(i * 0.001, 1, 0), new THREE.Vector3(0, 0, -1), 'chile', true);
+    combat.update(0.05, terrain, [target], vfxStub as never, audioStub as never, new THREE.Vector3());
+  }
+
+  expect(scene.children.length).toBe(initialMeshes);
+  expect(origins).toHaveLength(60);
+  expect(origins[59].x).toBeCloseTo(0.059, 6);
+  combat.dispose();
+  expect(scene.children.length).toBe(0);
+});

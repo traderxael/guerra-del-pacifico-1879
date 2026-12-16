@@ -18,7 +18,9 @@ export interface SoldierTarget {
 
 interface Bullet {
   mesh: THREE.Mesh;
+  active: boolean;
   pos: THREE.Vector3;
+  nextPos: THREE.Vector3;
   vel: THREE.Vector3;
   shooterFaction: Faction;
   fromPlayer: boolean;
@@ -35,6 +37,7 @@ export class LandCombatSystem {
   private bulletMat = new THREE.MeshBasicMaterial({ color: 0xffe4a0 });
   private shellGeo = new THREE.SphereGeometry(0.18, 8, 6);
   private shellMat = new THREE.MeshBasicMaterial({ color: 0xff8c42 });
+  private readonly impactScratch = new THREE.Vector3();
 
   public playerShots = 0;
   public playerHits = 0;
@@ -42,6 +45,27 @@ export class LandCombatSystem {
 
   constructor(scene: THREE.Scene, private readonly onPlayerHit?: (killed: boolean, headshot: boolean) => void) {
     this.scene = scene;
+    for (let i = 0; i < 48; i++) this.bullets.push(this.makeBullet());
+  }
+
+  private makeBullet(): Bullet {
+    const mesh = new THREE.Mesh(this.bulletGeo, this.bulletMat);
+    mesh.visible = false;
+    mesh.frustumCulled = false;
+    this.scene.add(mesh);
+    return {
+      mesh,
+      active: false,
+      pos: new THREE.Vector3(),
+      nextPos: new THREE.Vector3(),
+      vel: new THREE.Vector3(),
+      shooterFaction: 'chile',
+      fromPlayer: false,
+      isCannonShell: false,
+      damage: 0,
+      age: 0,
+      origin: new THREE.Vector3(),
+    };
   }
 
   public spawnBullet(
@@ -52,24 +76,29 @@ export class LandCombatSystem {
     isCannonShell = false
   ): void {
     const speed = isCannonShell ? 145 : 340;
-    const mesh = new THREE.Mesh(
-      isCannonShell ? this.shellGeo : this.bulletGeo,
-      isCannonShell ? this.shellMat : this.bulletMat
-    );
-    mesh.position.copy(origin);
-    this.scene.add(mesh);
-
-    this.bullets.push({
-      mesh,
-      pos: origin.clone(),
-      vel: dir.clone().normalize().multiplyScalar(speed),
-      shooterFaction,
-      fromPlayer,
-      isCannonShell,
-      damage: isCannonShell ? 95 : 58,
-      age: 0,
-      origin: origin.clone(),
-    });
+    let b = this.bullets.find((x) => !x.active);
+    if (!b) {
+      b = this.makeBullet();
+      this.bullets.push(b);
+    }
+    const targetGeo = isCannonShell ? this.shellGeo : this.bulletGeo;
+    const targetMat = isCannonShell ? this.shellMat : this.bulletMat;
+    if (b.mesh.geometry !== targetGeo) {
+      b.mesh.geometry = targetGeo;
+      b.mesh.material = targetMat;
+    }
+    b.active = true;
+    b.mesh.visible = true;
+    b.pos.copy(origin);
+    b.nextPos.copy(origin);
+    b.origin.copy(origin);
+    b.vel.copy(dir).normalize().multiplyScalar(speed);
+    b.mesh.position.copy(origin);
+    b.shooterFaction = shooterFaction;
+    b.fromPlayer = fromPlayer;
+    b.isCannonShell = isCannonShell;
+    b.damage = isCannonShell ? 95 : 58;
+    b.age = 0;
     if (fromPlayer && !isCannonShell) {
       this.playerShots += 1;
     }
@@ -105,9 +134,10 @@ export class LandCombatSystem {
   ): void {
     for (let i = this.bullets.length - 1; i >= 0; i--) {
       const b = this.bullets[i];
+      if (!b.active) continue;
       b.age += dt;
       b.vel.y -= (b.isCannonShell ? 18.0 : 9.81) * dt;
-      const nextPos = b.pos.clone().addScaledVector(b.vel, dt);
+      const nextPos = b.nextPos.copy(b.pos).addScaledVector(b.vel, dt);
 
       const solidHit = traceLandSegment(terrain, b.pos, nextPos);
 
@@ -136,7 +166,7 @@ export class LandCombatSystem {
 
       if (hitTarget) {
         const height = hitTarget.isCrouching ? 1.15 : 1.74;
-        const impact = b.pos.clone().lerp(nextPos, hitT);
+        const impact = this.impactScratch.lerpVectors(b.pos, nextPos, hitT);
         const isHead = impact.y >= hitTarget.position.y + height - 0.26;
         const dmg = isHead ? b.damage * 2.0 : b.damage;
         const wasAlive = hitTarget.alive;
@@ -151,7 +181,7 @@ export class LandCombatSystem {
           vfx.spawnPolvorinExplosion(impact);
           audio.playExplosion('dirt', impact.distanceTo(listenerPos));
         }
-        this.remove(i);
+        this.deactivate(b);
         continue;
       }
 
@@ -172,12 +202,12 @@ export class LandCombatSystem {
         } else {
           vfx.spawnDirtImpact(nextPos);
         }
-        this.remove(i);
+        this.deactivate(b);
         continue;
       }
 
       if (b.age > 3.5) {
-        this.remove(i);
+        this.deactivate(b);
         continue;
       }
 
@@ -226,9 +256,9 @@ export class LandCombatSystem {
     return t0 + ((t1 - t0) * (boundary - yA)) / dy;
   }
 
-  private remove(idx: number): void {
-    this.scene.remove(this.bullets[idx].mesh);
-    this.bullets.splice(idx, 1);
+  private deactivate(b: Bullet): void {
+    b.active = false;
+    b.mesh.visible = false;
   }
 
   public dispose(): void {

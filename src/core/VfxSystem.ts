@@ -18,6 +18,7 @@ interface FlashLight {
   age: number;
   maxAge: number;
   active: boolean;
+  peakIntensity: number;
 }
 
 // Adding or removing a light changes NUM_POINT_LIGHTS, which is part of every
@@ -36,6 +37,7 @@ export class VfxSystem {
   private zeroMatrix = new THREE.Matrix4().makeScale(0, 0, 0);
   private mistColor = new THREE.Color(0x9aa5b0);
   private scratchColor = new THREE.Color();
+  private readonly scratchVec = new THREE.Vector3();
 
   constructor(scene: THREE.Scene) {
     this.scene = scene;
@@ -55,7 +57,7 @@ export class VfxSystem {
     for (let i = 0; i < FLASH_POOL_SIZE; i++) {
       const light = new THREE.PointLight(0xffaa44, 0, 10);
       this.scene.add(light);
-      this.flashes.push({ light, age: 0, maxAge: 0, active: false });
+      this.flashes.push({ light, age: 0, maxAge: 0, active: false, peakIntensity: 0 });
     }
 
     const zero = new THREE.Matrix4().makeScale(0, 0, 0);
@@ -115,6 +117,7 @@ export class VfxSystem {
     slot.active = true;
     slot.age = 0;
     slot.maxAge = maxAge;
+    slot.peakIntensity = intensity;
     slot.light.color.setHex(colorHex);
     slot.light.intensity = intensity;
     slot.light.distance = distance;
@@ -150,21 +153,21 @@ export class VfxSystem {
   public spawnMuzzleSmoke(pos: THREE.Vector3, dir: THREE.Vector3, isCannon = false): void {
     // Bright flash light
     this.spawnFlash(
-      pos.clone().addScaledVector(dir, 0.35),
+      this.scratchVec.copy(pos).addScaledVector(dir, 0.35),
       0xffaa44,
       isCannon ? 18 : 6,
       isCannon ? 35 : 10,
       isCannon ? 0.18 : 0.08
     );
 
-    // Flash sprite
+    // Flash sprite (kept compact for 1P rifles so it doesn't white-out the camera)
     this.spawn(
       pos.clone().addScaledVector(dir, 0.25),
       dir.clone().multiplyScalar(1.5),
-      isCannon ? 0.16 : 0.07,
-      isCannon ? 1.8 : 0.38,
-      isCannon ? 3.5 : 0.65,
-      0xffd07a,
+      isCannon ? 0.14 : 0.06,
+      isCannon ? 1.3 : 0.2,
+      isCannon ? 2.4 : 0.38,
+      0xffb84d,
       0
     );
 
@@ -233,7 +236,7 @@ export class VfxSystem {
   }
 
   public spawnPolvorinExplosion(pos: THREE.Vector3): void {
-    this.spawnFlash(pos.clone().add(new THREE.Vector3(0, 2, 0)), 0xff7722, 30, 65, 0.45);
+    this.spawnFlash(this.scratchVec.set(pos.x, pos.y + 2, pos.z), 0xff7722, 30, 65, 0.45);
 
     for (let i = 0; i < 24; i++) {
       const vel = new THREE.Vector3(
@@ -277,20 +280,21 @@ export class VfxSystem {
         fl.active = false;
         fl.light.intensity = 0;
       } else {
-        fl.light.intensity *= Math.max(0, 1 - dt * 10);
+        fl.light.intensity = fl.peakIntensity * Math.max(0, 1 - fl.age / fl.maxAge);
       }
     }
 
     const camQuat = camera.quaternion;
     const zero = this.zeroMatrix;
+    let dirty = false;
 
     for (let i = 0; i < this.maxParticles; i++) {
       const p = this.particles[i];
       if (!p.active) {
-        this.mesh.setMatrixAt(i, zero);
         continue;
       }
 
+      dirty = true;
       p.age += dt;
       if (p.age >= p.maxAge) {
         p.active = false;
@@ -317,9 +321,11 @@ export class VfxSystem {
       this.mesh.setColorAt(i, this.scratchColor);
     }
 
-    this.mesh.instanceMatrix.needsUpdate = true;
-    if (this.mesh.instanceColor) {
-      this.mesh.instanceColor.needsUpdate = true;
+    if (dirty) {
+      this.mesh.instanceMatrix.needsUpdate = true;
+      if (this.mesh.instanceColor) {
+        this.mesh.instanceColor.needsUpdate = true;
+      }
     }
   }
 
