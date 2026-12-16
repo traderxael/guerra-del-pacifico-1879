@@ -50,10 +50,10 @@ Modelos híbridos (CC0 + Blender + procedural) · cinemáticas Blender EEVEE→M
 FPS pointer lock, sprint, ADS, recarga · estilo CoD accesible (vida regenerativa + checkpoints) · IA con cobertura/flanqueo · misiones navales en cubierta · códice histórico · narración antes/después.
 
 ## 10. Fases
-- **Fase 0:** scaffold Vite+TS+three.js, escena básica, FPS moviéndose.
-- **Fase 1 (slice vertical):** motor central + 1 misión emblemática + 1 cinemática. Validar feeling.
-- **Fase 2:** núcleo de campaña (todos los tipos, mapa, códice, guardado, ambos bandos).
-- **Fase 3:** contenido completo (misiones, cinemáticas, assets, audio).
+- **Fase 0 (completada):** scaffold Vite+TS+three.js, escena básica, FPS moviéndose.
+- **Fase 1 (completada):** slice vertical jugable (Arica 1P/3P, IA de escuadra, HUD) + expansión naval (Iquique y Angamos), modelos GLB y cinemáticas. Ver `docs/plans/2026-12-15-vertical-slice.md`.
+- **Fase 2 (en curso — siguiente paso):** núcleo de campaña (desacoplar `LandMissionConfig`, checkpoints, segundo teatro terrestre, mapa de campaña interactivo y códice filtrable; ya están implementados 3 combates por ambos bandos, línea de tiempo de 10 capítulos con `localStorage`, dossier y minimapa). Plan activo: `docs/plans/2026-12-16-fase-2-nucleo-campana.md`.
+- **Fase 3:** contenido completo (misiones restantes, cinemáticas, assets, audio).
 - **Fase 4:** QA/publicación.
 
 ## 11. Pendientes de verificar (build)
