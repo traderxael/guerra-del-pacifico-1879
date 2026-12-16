@@ -3,6 +3,7 @@ import { CinematicDirector, CinematicSequence } from '../cinematics/CinematicDir
 import { AssetManager } from '../core/AssetManager';
 import { AudioEngine } from '../core/AudioEngine';
 import { ActiveScene, Engine } from '../core/Engine';
+import { createSkyDome, followSkyDome } from '../core/SkyDome';
 import { VfxSystem } from '../core/VfxSystem';
 import { HISTORICAL_OUTCOMES } from '../data/historicalData';
 import { BattleStats, Faction, NavalHudState, QualityPreset } from '../types/game';
@@ -58,6 +59,7 @@ export class NavalScene implements ActiveScene {
   private aimHitPoint = new THREE.Vector3();
   private aimRing: THREE.Mesh;
   private sunLight: THREE.DirectionalLight;
+  private skyDome: THREE.Mesh;
 
   private battleDuration = 0;
   private ended = false;
@@ -101,12 +103,18 @@ export class NavalScene implements ActiveScene {
     this.sunLight.shadow.mapSize.set(2048, 2048);
     this.sunLight.shadow.camera.near = 20;
     this.sunLight.shadow.camera.far = 900;
-    const d = 280;
+    // La sombra sigue al buque del jugador (ver update): basta un frustum estrecho y nítido.
+    const d = 175;
     this.sunLight.shadow.camera.left = -d;
     this.sunLight.shadow.camera.right = d;
     this.sunLight.shadow.camera.top = d;
     this.sunLight.shadow.camera.bottom = -d;
     this.scene.add(this.sunLight);
+    this.scene.add(this.sunLight.target);
+
+    // Cielo con gradiente y sol localizado (antes: color plano de fondo).
+    this.skyDome = createSkyDome('morning', new THREE.Vector3(220, 145, -180), 3200);
+    this.scene.add(this.skyDome);
 
     this.ocean = new OceanSurface(2600, 160, new THREE.Color(skyHex), 0.00072);
     this.scene.add(this.ocean.mesh);
@@ -191,11 +199,25 @@ export class NavalScene implements ActiveScene {
     this.listeners.push([target, evt, fn]);
   }
 
+  public clearInput(): void {
+    this.keys.clear();
+    this.isDragging = false;
+  }
+
+  public beginGameplay(): void {
+    this.playerShip.protectionRemaining = 8;
+    this.clearInput();
+  }
+
+  private acceptsInput(): boolean {
+    return document.body.dataset.gameState === 'playing' && !this.cinematics.isPlaying() && !this.ended;
+  }
+
   private bindInputs(): void {
     this.addEv(window, 'keydown', (ev) => {
       const e = ev as KeyboardEvent;
+      if (!this.acceptsInput() || e.repeat) return;
       this.keys.add(e.code);
-      if (this.cinematics.isPlaying() || this.ended) return;
 
       if (e.code === 'KeyW') this.playerShip.adjustTelegraph(1);
       if (e.code === 'KeyS') this.playerShip.adjustTelegraph(-1);
@@ -215,6 +237,7 @@ export class NavalScene implements ActiveScene {
         this.tryBoardingAction();
       }
       if (e.code === 'KeyQ') {
+        this.playerShip.protectionRemaining = 0;
         const salvo = this.playerShip.fireSecondaryGuns(this.aimWorldPoint, this.vfx, this.audio);
         if (salvo.length > 0) this.ballistics.spawnSalvo(salvo, true);
       }
@@ -227,7 +250,7 @@ export class NavalScene implements ActiveScene {
     const canvas = document.getElementById('game-canvas')!;
     this.addEv(canvas, 'mousedown', (ev) => {
       const e = ev as MouseEvent;
-      if (this.cinematics.isPlaying() || this.ended) return;
+      if (!this.acceptsInput()) return;
       if (e.button === 2) {
         this.isDragging = true;
       }
@@ -243,6 +266,7 @@ export class NavalScene implements ActiveScene {
 
     this.addEv(window, 'mousemove', (ev) => {
       const e = ev as MouseEvent;
+      if (!this.acceptsInput()) return;
       this.mouseNDC.x = (e.clientX / window.innerWidth) * 2 - 1;
       this.mouseNDC.y = -(e.clientY / window.innerHeight) * 2 + 1;
       if (this.isDragging || e.buttons === 2 || e.buttons === 4) {
@@ -255,6 +279,7 @@ export class NavalScene implements ActiveScene {
 
     this.addEv(canvas, 'wheel', (ev) => {
       const e = ev as WheelEvent;
+      if (!this.acceptsInput()) return;
       this.camDist = THREE.MathUtils.clamp(this.camDist + e.deltaY * 0.06, 36, 210);
     });
   }
@@ -265,6 +290,8 @@ export class NavalScene implements ActiveScene {
   }
 
   public firePlayerMain(): void {
+    if (!this.acceptsInput()) return;
+    this.playerShip.protectionRemaining = 0;
     const salvo = this.playerShip.fireMainBattery(this.aimWorldPoint, this.vfx, this.audio);
     if (salvo.length > 0) {
       this.ballistics.spawnSalvo(salvo, true);
@@ -272,11 +299,12 @@ export class NavalScene implements ActiveScene {
   }
 
   private tryBoardingAction(): void {
-    if (this.boardingCooldown > 0) return;
+    if (!this.acceptsInput() || this.boardingCooldown > 0) return;
     const target = this.getActiveEnemyTarget();
     const dist = this.playerShip.root.position.distanceTo(target.root.position);
     if (dist > 44 || this.playerShip.sunk || target.sunk) return;
 
+    this.playerShip.protectionRemaining = 0;
     this.boardingCooldown = 6;
     this.audio.playBugleCall('charge');
     this.vfx.spawnShipImpact(target.root.position.clone().add(new THREE.Vector3(0, 2.5, 0)), false);
@@ -402,6 +430,7 @@ export class NavalScene implements ActiveScene {
       events: [
         {
           atSec: 1.8,
+          skipPolicy: 'omit',
           action: () => {
             this.huascar.aimTurretAtWorldPoint(this.primaryEnemyTarget.root.position);
             this.audio.playBugleCall('assemble');
@@ -409,6 +438,7 @@ export class NavalScene implements ActiveScene {
         },
         {
           atSec: 6.2,
+          skipPolicy: 'omit',
           action: () => {
             const splashPos = mid.clone().add(new THREE.Vector3(18, 0, -14));
             this.vfx.spawnWaterSplash(splashPos, true);
@@ -523,6 +553,7 @@ export class NavalScene implements ActiveScene {
       events: [
         {
           atSec: 1.6,
+          skipPolicy: 'omit',
           action: () => {
             this.huascar.aimTurretAtWorldPoint(cPos);
             this.audio.playBugleCall('assemble');
@@ -530,6 +561,7 @@ export class NavalScene implements ActiveScene {
         },
         {
           atSec: 6.4,
+          skipPolicy: 'omit',
           action: () => {
             this.vfx.spawnWaterSplash(mid.clone().add(new THREE.Vector3(14, 0, 12)), true);
             this.audio.playCannonBoom('heavy300', 70);
@@ -710,16 +742,25 @@ export class NavalScene implements ActiveScene {
   }
 
   public update(dt: number, elapsed: number): void {
+    // Cielo pegado a la cámara y sol cuya sombra sigue al buque del jugador:
+    // sin esto las sombras quedaban clavadas en el origen y se perdían al navegar lejos.
+    followSkyDome(this.skyDome, this.camera);
+    const focus = this.playerShip.root.position;
+    this.sunLight.position.set(focus.x + 220, 145, focus.z - 180);
+    this.sunLight.target.position.set(focus.x, 0, focus.z);
+
     this.ocean.update(elapsed);
     this.wakes.update(dt);
-    this.ramCinematicCooldown = Math.max(0, this.ramCinematicCooldown - dt);
-    this.boardingCooldown = Math.max(0, this.boardingCooldown - dt);
-    if (this.statusBannerTimer > 0) {
-      this.statusBannerTimer = Math.max(0, this.statusBannerTimer - dt);
-      if (this.statusBannerTimer === 0) this.statusBanner = '';
-    }
-
     const isCutscene = this.cinematics.isPlaying();
+    const gameplayActive = !isCutscene && !this.ended && document.body.dataset.gameState === 'playing';
+    if (gameplayActive) {
+      this.ramCinematicCooldown = Math.max(0, this.ramCinematicCooldown - dt);
+      this.boardingCooldown = Math.max(0, this.boardingCooldown - dt);
+      if (this.statusBannerTimer > 0) {
+        this.statusBannerTimer = Math.max(0, this.statusBannerTimer - dt);
+        if (this.statusBannerTimer === 0) this.statusBanner = '';
+      }
+    } else this.clearInput();
     const activeEnemy = this.getActiveEnemyTarget();
 
     if (!isCutscene && !this.ended) {
@@ -755,10 +796,12 @@ export class NavalScene implements ActiveScene {
     }
 
     for (const s of this.ships) {
-      s.update(dt, elapsed, this.vfx, this.wakes);
+      s.update(dt, elapsed, this.vfx, this.wakes, gameplayActive);
     }
-    this.ballistics.update(dt, elapsed, this.ships, this.playerShip, this.vfx, this.audio, this.camera.position);
-    this.checkShipRammingCollisions();
+    if (gameplayActive) {
+      this.ballistics.update(dt, elapsed, this.ships, this.playerShip, this.vfx, this.audio, this.camera.position);
+      this.checkShipRammingCollisions();
+    }
 
     if (!isCutscene) {
       const desired = this.getDesiredTacticalCamPos();
@@ -832,6 +875,8 @@ export class NavalScene implements ActiveScene {
     this.ballistics.dispose();
     this.ocean.dispose();
     this.sunLight.dispose();
+    this.skyDome.geometry.dispose();
+    (this.skyDome.material as THREE.Material).dispose();
     for (const s of this.ships) {
       s.dispose(this.scene);
     }

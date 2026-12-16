@@ -2,7 +2,8 @@ import * as THREE from 'three';
 import { AudioEngine } from '../core/AudioEngine';
 import { VfxSystem } from '../core/VfxSystem';
 import { Faction } from '../types/game';
-import { MorroTerrain } from './MorroTerrain';
+import type { LandTerrain } from './LandTerrain';
+import { traceLandSegment } from './LandVisibility';
 
 const HIT_RADIUS_SQ = 0.24;
 
@@ -12,7 +13,7 @@ export interface SoldierTarget {
   alive: boolean;
   position: THREE.Vector3;
   isCrouching: boolean;
-  takeDamage: (dmg: number, isHeadshot: boolean) => void;
+  takeDamage: (dmg: number, isHeadshot: boolean, source?: THREE.Vector3) => void;
 }
 
 interface Bullet {
@@ -24,6 +25,7 @@ interface Bullet {
   isCannonShell: boolean;
   damage: number;
   age: number;
+  origin: THREE.Vector3;
 }
 
 export class LandCombatSystem {
@@ -38,7 +40,7 @@ export class LandCombatSystem {
   public playerHits = 0;
   public playerKills = 0;
 
-  constructor(scene: THREE.Scene) {
+  constructor(scene: THREE.Scene, private readonly onPlayerHit?: (killed: boolean, headshot: boolean) => void) {
     this.scene = scene;
   }
 
@@ -66,6 +68,7 @@ export class LandCombatSystem {
       isCannonShell,
       damage: isCannonShell ? 95 : 58,
       age: 0,
+      origin: origin.clone(),
     });
     if (fromPlayer && !isCannonShell) {
       this.playerShots += 1;
@@ -87,14 +90,14 @@ export class LandCombatSystem {
       const d = t.position.distanceTo(pos);
       if (d <= blastRadius) {
         const dmg = (1 - d / blastRadius) * 140;
-        t.takeDamage(dmg, false);
+        t.takeDamage(dmg, false, pos);
       }
     }
   }
 
   public update(
     dt: number,
-    terrain: MorroTerrain,
+    terrain: LandTerrain,
     targets: SoldierTarget[],
     vfx: VfxSystem,
     audio: AudioEngine,
@@ -106,18 +109,7 @@ export class LandCombatSystem {
       b.vel.y -= (b.isCannonShell ? 18.0 : 9.81) * dt;
       const nextPos = b.pos.clone().addScaledVector(b.vel, dt);
 
-      // 1. Check sandbag cover
-      const sbHit = terrain.rayHitsSandbag(b.pos, nextPos);
-      if (sbHit) {
-        if (b.isCannonShell) {
-          vfx.spawnPolvorinExplosion(sbHit);
-          audio.playExplosion('dirt', sbHit.distanceTo(listenerPos));
-        } else {
-          vfx.spawnDirtImpact(sbHit);
-        }
-        this.remove(i);
-        continue;
-      }
+      const solidHit = traceLandSegment(terrain, b.pos, nextPos);
 
       // 2. Check soldier hits
       // A bullet travels up to ~17 m per step (340 m/s at dt 0.05), so the
@@ -128,7 +120,7 @@ export class LandCombatSystem {
       for (const t of targets) {
         if (!t.alive || t.faction === b.shooterFaction) continue;
         const height = t.isCrouching ? 1.15 : 1.74;
-        const enter = this.segmentEnterT(
+        const enter = LandCombatSystem.segmentEnterT(
           b.pos,
           nextPos,
           t.position.x,
@@ -136,7 +128,7 @@ export class LandCombatSystem {
           t.position.y - 0.1,
           t.position.y + height
         );
-        if (enter !== null && enter < hitT) {
+        if (enter !== null && enter < hitT && enter < (solidHit?.t ?? Infinity)) {
           hitT = enter;
           hitTarget = t;
         }
@@ -148,10 +140,12 @@ export class LandCombatSystem {
         const isHead = impact.y >= hitTarget.position.y + height - 0.26;
         const dmg = isHead ? b.damage * 2.0 : b.damage;
         const wasAlive = hitTarget.alive;
-        hitTarget.takeDamage(dmg, isHead);
+        hitTarget.takeDamage(dmg, isHead, b.origin);
         if (b.fromPlayer) {
-          this.playerHits += 1;
-          if (wasAlive && !hitTarget.alive) this.playerKills += 1;
+          if (!b.isCannonShell) this.playerHits += 1;
+          const killed = wasAlive && !hitTarget.alive;
+          if (killed) this.playerKills += 1;
+          this.onPlayerHit?.(killed, isHead);
         }
         if (b.isCannonShell) {
           vfx.spawnPolvorinExplosion(impact);
@@ -162,9 +156,8 @@ export class LandCombatSystem {
       }
 
       // 3. Check terrain impact
-      const groundY = terrain.getHeightAt(nextPos.x, nextPos.z);
-      if (nextPos.y <= groundY) {
-        nextPos.y = groundY;
+      if (solidHit) {
+        nextPos.copy(solidHit.point);
         if (b.isCannonShell) {
           vfx.spawnPolvorinExplosion(nextPos);
           audio.playExplosion('dirt', nextPos.distanceTo(listenerPos));
@@ -173,7 +166,7 @@ export class LandCombatSystem {
             if (!t.alive) continue;
             const d = t.position.distanceTo(nextPos);
             if (d < 8.5) {
-              t.takeDamage((1 - d / 8.5) * 85, false);
+              t.takeDamage((1 - d / 8.5) * 85, false, nextPos);
             }
           }
         } else {
@@ -193,7 +186,7 @@ export class LandCombatSystem {
     }
   }
 
-  private segmentEnterT(
+  public static segmentEnterT(
     from: THREE.Vector3,
     to: THREE.Vector3,
     cx: number,

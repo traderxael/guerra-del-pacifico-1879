@@ -7,11 +7,11 @@ export const DOSSIERS: Record<`${BattleId}_${Faction}`, HistoricalDossier> = {
     title: 'Combate Naval de Iquique',
     datePlace: '21 de mayo de 1879 — Rada de Iquique (08:30 AM)',
     commander: 'Capitán de Fragata Arturo Prat Chacón',
-    unitOrShip: 'Corbeta Esmeralda (Madera, 1855 · 850 t · 12 cañones de 32/40 lb)',
+    unitOrShip: 'Corbeta Esmeralda (Madera, 1855 · 850 t · 12 cañones lisos de 40 lb)',
     enemyCommander: 'Capitán de Navío Miguel Grau Seminario',
     enemyUnit: 'Monitor Blindado Huáscar (Acero 4,5"-5,5" · 2 cañones Armstrong 300 lb + Espolón)',
     summary:
-      'Con sus calderas averiadas limitando su andar a apenas 3–4 nudos, la vieja corbeta de madera Esmeralda sostiene un combate desigual frente al moderno monitor blindado Huáscar. Tu única ventaja es tu rápida batería de andanadas laterales, la cercanía a la costa y el coraje para intentar el abordaje si el monitor se aproxima para espolonear.',
+      'Con dos calderas estalladas al maniobrar y su andar reducido a apenas 2 nudos, la vieja corbeta de madera Esmeralda sostiene un combate desigual frente al moderno monitor blindado Huáscar. Tu única ventaja es tu rápida batería de andanadas laterales, la cercanía a la costa y el coraje para intentar el abordaje si el monitor se aproxima para espolonear.',
     objectives: [
       'Mantener la Esmeralda a flote maniobrando para evitar el espolón de proa del Huáscar.',
       'Castigar al monitor con andanadas completas de babor y estribor [Clic Izq] sobre su torre y línea de flotación.',
@@ -35,7 +35,7 @@ export const DOSSIERS: Record<`${BattleId}_${Faction}`, HistoricalDossier> = {
     title: 'Combate Naval de Iquique',
     datePlace: '21 de mayo de 1879 — Rada de Iquique (08:30 AM)',
     commander: 'Capitán de Navío Miguel Grau Seminario',
-    unitOrShip: 'Monitor Blindado Huáscar (1.745 t · Blindaje 4,5"-5,5" · 12,25 nudos)',
+    unitOrShip: 'Monitor Blindado Huáscar (1.745 t a plena carga · Blindaje 4,5"-5,5" · 12,25 nudos en pruebas)',
     enemyCommander: 'Capitán de Fragata Arturo Prat Chacón',
     enemyUnit: 'Corbeta Esmeralda (Casco de madera · 12 cañones en banda)',
     summary:
@@ -73,7 +73,7 @@ export const DOSSIERS: Record<`${BattleId}_${Faction}`, HistoricalDossier> = {
       'Alinearte de costado para descargar andanadas perforantes de 250 lb [Clic Izq] sobre su torre Coles.',
       'Coordinar el cerco junto al blindado Blanco Encalada hasta neutralizar al monitor peruano.',
     ],
-    weaponSpecs: 'Casamata central blindada (9") · 6 cañones Armstrong de 250 lb (3 por banda) + Espolón',
+    weaponSpecs: 'Casamata central blindada (9") · 6 cañones Armstrong de 250 lb con granada Palliser antiblindaje (3 por banda) + Espolón',
     controls: [
       { key: 'W / S', action: 'Telégrafo de máquinas (Avante / Atrás)' },
       { key: 'A / D', action: 'Timón a Babor / Estribor' },
@@ -91,14 +91,14 @@ export const DOSSIERS: Record<`${BattleId}_${Faction}`, HistoricalDossier> = {
     title: 'Combate Naval de Angamos',
     datePlace: '8 de octubre de 1879 — Punta Angamos, Antofagasta (09:20 AM)',
     commander: 'Contralmirante Miguel Grau Seminario',
-    unitOrShip: 'Monitor Blindado Huáscar (1.745 t · Torre Coles 300 lb · Espolón)',
+    unitOrShip: 'Monitor Blindado Huáscar (1.745 t a plena carga · Torre Coles 300 lb · Espolón)',
     enemyCommander: 'Comandante Juan José Latorre / Galvarino Riveros',
     enemyUnit: 'Blindados Almirante Cochrane y Blanco Encalada (Casamata 9" · 250 lb)',
     summary:
       'Sorprendido al alba frente a Punta Angamos entre dos divisiones navales chilenas, el Huáscar enfrenta en solitario a dos formidables fragatas blindadas gemelas. Maniobra con maestría para no quedar entre dos fuegos, concentra la torre Coles de 300 libras sobre el Cochrane y lucha hasta el límite para abrirte paso hacia el norte.',
     objectives: [
       'Evitar el fuego cruzado de ambos blindados chilenos maniobrando a toda máquina.',
-      'Concentrar los proyectiles Palliser de 300 lb de la Torre Coles sobre el Almirante Cochrane.',
+      'Concentrar las granadas ordinarias de 300 lb de la Torre Coles sobre el Almirante Cochrane (los Palliser antiblindaje peruanos nunca llegaron a tiempo).',
       'Sostener la torre de mando e intentar el espolonazo o la ruptura del cerco naval.',
     ],
     weaponSpecs: 'Torre Coles (2× Armstrong 300 lb) + piezas laterales + Espolón de proa',
@@ -129,7 +129,7 @@ export const DOSSIERS: Record<`${BattleId}_${Faction}`, HistoricalDossier> = {
       'Evitar los polvorines minados enterrados en las rutas de aproximación.',
       'Tomar la Batería del Morro en la cima del acantilado e izar el pabellón antes de agotar refuerzos.',
     ],
-    weaponSpecs: 'Fusil belga Comblain M1871 (11 mm monotiro, bloque descendente) + Bayoneta triangular',
+    weaponSpecs: 'Fusil belga Comblain M1871 (11 mm monotiro, bloque descendente, cartucho metálico fiable) + Bayoneta triangular',
     controls: [
       { key: 'W A S D', action: 'Desplazarse / Sprint [Shift] / Agacharse [C]' },
       { key: 'Clic Izq / Der', action: 'Disparar / Apuntar con alza metálica' },
@@ -156,7 +156,7 @@ export const DOSSIERS: Record<`${BattleId}_${Faction}`, HistoricalDossier> = {
       'Emplear los cañones Parrott de las baterías [E] y detonar los polvorines [E] cuando el enemigo cruce las líneas.',
       'Rechazar los asaltos hasta agotar las fuerzas de ataque chilenas.',
     ],
-    weaponSpecs: 'Fusil Chassepot / Peabody-Martini (monotiro retrocarga) + Sable-bayoneta + Cañones Parrott',
+    weaponSpecs: 'Fusil Chassepot de cartucho de papel (se traba tras muchos disparos; límpialo con R) y Peabody-Martini/Remington en Artesanos y Granaderos + Sable-bayoneta + Cañones Parrott',
     controls: [
       { key: 'W A S D', action: 'Desplazarse / Sprint [Shift] / Agacharse [C]' },
       { key: 'Clic Izq / Der', action: 'Disparar / Apuntar con alza metálica' },
@@ -186,7 +186,7 @@ export const HISTORICAL_OUTCOMES: Record<`${BattleId}_${Faction}`, { win: string
     lose: 'Rodeado por el Cochrane y el Blanco Encalada, Miguel Grau muere en su torre de mando tras una resistencia épica. El Huáscar es capturado tras intentar sus últimos oficiales abrir las válvulas de fondo.',
   },
   arica_chile: {
-    win: 'En apenas 55 minutos de combate feroz entre la camanchaca y las explosiones de polvorines, los regimientos 3.° y 4.° de Línea toman Ciudadela, Fuerte del Este y coronan el Morro de Arica, izando el pabellón chileno sobre el Pacífico.',
+    win: 'En unas dos horas y media de asalto entre la camanchaca y las explosiones de polvorines —55 minutos la fase final desde Morro Gordo—, los regimientos 3.° y 4.° de Línea toman Ciudadela, Fuerte del Este y coronan el Morro de Arica, izando el pabellón chileno sobre el Pacífico.',
     lose: 'Las minas y el fuego cruzado de las baterías peruanas desde los parapetos detienen la escalada por la pendiente oriental, obligando a la brigada chilena a replegarse hacia la pampa.',
   },
   arica_peru: {

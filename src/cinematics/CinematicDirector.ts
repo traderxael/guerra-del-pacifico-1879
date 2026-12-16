@@ -4,6 +4,7 @@ import { SubtitleCue } from '../types/game';
 export interface CinematicEvent {
   atSec: number;
   triggered?: boolean;
+  skipPolicy?: 'omit';
   action: () => void;
 }
 
@@ -60,6 +61,7 @@ export class CinematicDirector {
   }
 
   public play(seq: CinematicSequence): void {
+    document.getElementById('hud-root')?.classList.add('hidden');
     this.active = seq;
     this.elapsed = 0;
     this.totalDuration = seq.shots.reduce((acc, s) => acc + s.durationSec, 0);
@@ -82,7 +84,7 @@ export class CinematicDirector {
     // Trigger remaining important state events (like flag hoist) cleanly
     if (seq.events) {
       for (const ev of seq.events) {
-        if (!ev.triggered) {
+        if (!ev.triggered && ev.skipPolicy !== 'omit') {
           ev.triggered = true;
           ev.action();
         }

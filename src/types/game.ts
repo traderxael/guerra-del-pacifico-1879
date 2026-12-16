@@ -7,6 +7,7 @@ export type GameState =
   | 'gallery'
   | 'cutscene'
   | 'playing'
+  | 'ready'
   | 'paused'
   | 'victory'
   | 'defeat';
@@ -79,9 +80,21 @@ export interface FortSectorState {
 
 export interface LandHudState {
   faction: Faction;
-  health: number;        // 0..100
+  health: number;
+  maxHealth: number;
+  recoveryDelay: number;
+  protectionRemaining: number;
+  respawnRemaining: number;
+  hitFeedback: '' | 'hit' | 'kill';
+  damageBearing: number | null;
+  objectiveText: string;
+  objectiveId: FortSectorState['id'];
+  objectiveDistance: number;
+  captureStatus: string;
+  aimAssistEnabled: boolean;
+  aimTargetVisible: boolean;
   stamina: number;       // 0..100
-  ammoState: 'loaded' | 'empty' | 'reloading';
+  ammoState: 'loaded' | 'empty' | 'reloading' | 'jammed';
   reloadProgress: number;
   bandages: number;
   weaponName: string;

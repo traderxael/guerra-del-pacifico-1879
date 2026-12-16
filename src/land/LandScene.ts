@@ -3,6 +3,7 @@ import { CinematicDirector, CinematicSequence } from '../cinematics/CinematicDir
 import { AssetManager } from '../core/AssetManager';
 import { AudioEngine } from '../core/AudioEngine';
 import { ActiveScene, Engine } from '../core/Engine';
+import { createSkyDome, followSkyDome } from '../core/SkyDome';
 import { VfxSystem } from '../core/VfxSystem';
 import { HISTORICAL_OUTCOMES } from '../data/historicalData';
 import { BattleStats, Faction, LandHudState, QualityPreset, SquadOrder } from '../types/game';
@@ -10,6 +11,11 @@ import { LandCombatSystem, SoldierTarget } from './LandCombatSystem';
 import { FortCannonMount, FortZone, MorroTerrain } from './MorroTerrain';
 import { PlayerController } from './PlayerController';
 import { AISoldier } from './SquadAI';
+import { ARICA_ASSAULT_ROUTES, ARICA_SPAWNS, yawToFace } from './arica/AricaBlueprint';
+import { GAMEPLAY_BALANCE } from '../data/gameplayBalance';
+import { AricaMissionFlow, getSafeSpawn, getPeruReinforcementPoint } from './AricaMissionFlow';
+import { selectAimTarget } from './AimAssist';
+import { hasLineOfSight } from './LandVisibility';
 
 export interface LandSceneCallbacks {
   onHudUpdate: (hud: LandHudState) => void;
@@ -34,6 +40,7 @@ export class LandScene implements ActiveScene {
   private callbacks: LandSceneCallbacks;
 
   private sunLight: THREE.DirectionalLight;
+  private skyDome: THREE.Mesh;
   private hemiLight: THREE.HemisphereLight;
   private camanchacaFog: THREE.FogExp2;
 
@@ -47,6 +54,11 @@ export class LandScene implements ActiveScene {
   private flagHoisting = false;
   private eventFeed: string[] = [];
   public minimapVisible = true;
+  private mission = new AricaMissionFlow();
+  private lastStage = '';
+  private aimTimer = 0;
+  private hitTimer = 0;
+  private hitKind: '' | 'hit' | 'kill' = '';
 
   constructor(
     engine: Engine,
@@ -62,38 +74,47 @@ export class LandScene implements ActiveScene {
     this.callbacks = callbacks;
 
     this.camera = new THREE.PerspectiveCamera(68, window.innerWidth / Math.max(1, window.innerHeight), 0.12, 1600);
-    // 05:30 AM coastal dawn camanchaca mist
-    const fogColor = new THREE.Color('#7f8a96');
+    // 05:30 AM coastal dawn camanchaca mist (más tenue: deja leer mar, ciudad y Morro)
+    const fogColor = new THREE.Color('#84919f');
     this.scene.background = fogColor;
-    this.camanchacaFog = new THREE.FogExp2('#7f8a96', 0.0085);
+    this.camanchacaFog = new THREE.FogExp2('#84919f', 0.0042);
     this.scene.fog = this.camanchacaFog;
     this.scene.environment = engine.getEnvMap('arica_dawn');
 
-    this.hemiLight = new THREE.HemisphereLight(0xa5b9cf, 0x4b3b2c, 0.72);
+    this.hemiLight = new THREE.HemisphereLight(0xa9c2db, 0x635240, 0.98);
     this.scene.add(this.hemiLight);
 
     // Low golden dawn sun rising from the East (+X)
-    this.sunLight = new THREE.DirectionalLight(0xffbd7c, 2.35);
+    this.sunLight = new THREE.DirectionalLight(0xffd3a4, 2.3);
     this.sunLight.position.set(190, 68, 35);
     this.sunLight.castShadow = true;
     this.sunLight.shadow.mapSize.set(2048, 2048);
     this.sunLight.shadow.camera.near = 10;
     this.sunLight.shadow.camera.far = 480;
-    const d = 165;
+    // La sombra sigue al jugador (ver update): frustum más estrecho y nítido sobre el Morro.
+    const d = 125;
     this.sunLight.shadow.camera.left = -d;
     this.sunLight.shadow.camera.right = d;
     this.sunLight.shadow.camera.top = d;
     this.sunLight.shadow.camera.bottom = -d;
     this.scene.add(this.sunLight);
+    this.scene.add(this.sunLight.target);
+
+    // Amanecer con cielo degradado y sol bajo en el este (antes: fondo gris plano tras la camanchaca).
+    this.skyDome = createSkyDome('dawn', new THREE.Vector3(190, 68, 35), 1400);
+    this.scene.add(this.skyDome);
 
     this.terrain = new MorroTerrain(this.scene, assets);
     this.vfx = new VfxSystem(this.scene);
     this.vfx.setWind(new THREE.Vector3(-1.8, 0.25, 1.1));
-    this.combat = new LandCombatSystem(this.scene);
+    this.combat = new LandCombatSystem(this.scene, (killed) => {
+      this.hitTimer = 0.35;
+      this.hitKind = killed ? 'kill' : 'hit';
+    });
 
-    // Spawn player at eastern assault ridge (Chile) or Fuerte del Este / Morro (Peru)
+    // Spawn player at eastern assault pampa (Chile) or Fuerte del Este front (Peru)
     const pStart = this.getSpawnPoint(playerFaction, true);
-    const pYaw = playerFaction === 'chile' ? Math.PI * 0.52 : -Math.PI * 0.48;
+    const pYaw = this.getFacingYaw(playerFaction);
 
     this.player = new PlayerController(this.scene, this.camera, assets, this.terrain, audio, this.vfx, playerFaction, pStart, pYaw, {
       onFire: ({ origin, dir }) => {
@@ -130,9 +151,10 @@ export class LandScene implements ActiveScene {
       alive: true,
       position: this.player.position,
       isCrouching: false,
-      takeDamage: (dmg) => {
-        this.player.applyDamage(dmg);
-        if (this.player.dead) {
+      takeDamage: (dmg, _headshot, source) => {
+        const wasDead = this.player.dead;
+        this.player.applyDamage(dmg, source);
+        if (!wasDead && this.player.dead) {
           this.playerTargetProxy.alive = false;
           this.playerRespawnTimer = 4.0;
           this.allyTickets = Math.max(0, this.allyTickets - 1);
@@ -148,7 +170,7 @@ export class LandScene implements ActiveScene {
       );
     }
     const enemyFaction: Faction = this.playerFaction === 'chile' ? 'peru' : 'chile';
-    const enemyYaw = enemyFaction === 'chile' ? Math.PI * 0.52 : -Math.PI * 0.48;
+    const enemyYaw = this.getFacingYaw(enemyFaction);
     for (let i = 0; i < 14; i++) {
       const sp = this.getSpawnPoint(enemyFaction, false, i);
       this.aiSoldiers.push(
@@ -158,26 +180,30 @@ export class LandScene implements ActiveScene {
 
     // La lista de objetivos no cambia durante la batalla: se arma una sola vez.
     this.allTargets = [this.playerTargetProxy, ...this.aiSoldiers];
+    this.player.aimTargets = this.allTargets;
 
     this.audio.startAmbience('arica_wind');
   }
 
-  private getSpawnPoint(faction: Faction, isPlayer: boolean, idx = 0): THREE.Vector3 {
+  private getFacingYaw(faction: Faction): number {
     if (faction === 'chile') {
-      const bx = isPlayer ? 124 : 114 + (idx % 4) * 5.5;
-      const bz = isPlayer ? 12 : -26 + idx * 5.2;
-      return new THREE.Vector3(bx, this.terrain.getHeightAt(bx, bz), bz);
+      const s = ARICA_SPAWNS.chilePlayer;
+      return yawToFace(s.x, s.z, 96, 82);
     }
-    // Peru garrisons Ciudadela, Fuerte del Este & Morro
-    if (isPlayer) {
-      const f = this.terrain.forts[1]; // Fuerte del Este front line
-      return new THREE.Vector3(f.position.x + 2, f.position.y, f.position.z + 2);
+    const s = ARICA_SPAWNS.peruPlayer;
+    return yawToFace(s.x, s.z, s.x + 26, s.z - 5);
+  }
+
+  private getSpawnPoint(faction: Faction, isPlayer: boolean, idx = 0): THREE.Vector3 {
+    let p: { x: number; z: number };
+    if (faction === 'chile') {
+      p = isPlayer ? ARICA_SPAWNS.chilePlayer : ARICA_SPAWNS.chileAllies[idx % ARICA_SPAWNS.chileAllies.length];
+    } else if (isPlayer) {
+      p = ARICA_SPAWNS.peruPlayer;
+    } else {
+      p = getPeruReinforcementPoint(this.terrain.forts,idx);
     }
-    const fort = this.terrain.forts[idx % 3];
-    const ang = (idx * 1.9) % (Math.PI * 2);
-    const x = fort.position.x + Math.cos(ang) * 7;
-    const z = fort.position.z + Math.sin(ang) * 7;
-    return new THREE.Vector3(x, this.terrain.getHeightAt(x, z), z);
+    return new THREE.Vector3(p.x, this.terrain.getHeightAt(p.x, p.z), p.z);
   }
 
   private handlePlayerBayonet(origin: THREE.Vector3, dir: THREE.Vector3): void {
@@ -185,10 +211,11 @@ export class LandScene implements ActiveScene {
       if (!s.alive || s.faction === this.playerFaction) continue;
       const toEnemy = s.position.clone().add(new THREE.Vector3(0, 1.1, 0)).sub(origin);
       const dist = toEnemy.length();
-      if (dist <= 2.65 && toEnemy.normalize().dot(dir) > 0.55) {
+      if (dist <= 2.65 && toEnemy.normalize().dot(dir) > 0.55 && hasLineOfSight(this.terrain, origin, s.position.clone().add(new THREE.Vector3(0,1.1,0)))) {
         const wasAlive = s.alive;
         s.takeDamage(110);
-        this.combat.playerHits += 1;
+        this.hitTimer = 0.35;
+        this.hitKind = wasAlive && !s.alive ? 'kill' : 'hit';
         if (wasAlive && !s.alive) this.combat.playerKills += 1;
         this.audio.playExplosion('wood', 0);
         break;
@@ -219,7 +246,8 @@ export class LandScene implements ActiveScene {
 
   private handlePlayerInteract(): void {
     const inter = this.getNearestInteractable();
-    if (!inter) return;
+    if (!inter || this.cinematics.isPlaying() || this.ended || document.body.dataset.gameState !== 'playing') return;
+    this.player.protectionRemaining = 0;
 
     if (inter.kind === 'cannon') {
       this.fireFortCannon(inter.cannon, true);
@@ -250,6 +278,25 @@ export class LandScene implements ActiveScene {
     this.combat.spawnBullet(muzzle, dir, shooterFaction, fromPlayer, true);
   }
 
+  /** Solo QA en desarrollo: estado resumido de unidades y novedades. */
+  public debugUnits() {
+    return {
+      allyTickets: this.allyTickets,
+      enemyTickets: this.enemyTickets,
+      events: [...this.eventFeed],
+      soldiers: this.aiSoldiers.map((s) => ({
+        id: s.id,
+        faction: s.faction,
+        squad: s.isPlayerSquad,
+        alive: s.alive,
+        health: s.health,
+        x: Math.round(s.position.x * 10) / 10,
+        y: Math.round(s.position.y * 10) / 10,
+        z: Math.round(s.position.z * 10) / 10,
+      })),
+    };
+  }
+
   private pushEvent(msg: string): void {
     this.eventFeed.unshift(msg);
     if (this.eventFeed.length > 4) this.eventFeed.length = 4;
@@ -270,12 +317,12 @@ export class LandScene implements ActiveScene {
     return n;
   }
 
-  private getObjectiveForFaction(faction: Faction, targets: SoldierTarget[]): THREE.Vector3 {
+  private getObjectiveFort(faction: Faction, targets: SoldierTarget[]): FortZone {
     const forts = this.terrain.forts;
     if (faction === 'chile') {
       // Attack Ciudadela or Fuerte del Este first, then Batería del Morro
       const uncapturedOuter = forts.slice(0, 2).find((f) => f.owner !== 'chile');
-      return (uncapturedOuter ?? forts[2]).position;
+      return uncapturedOuter ?? forts[2];
     }
     // Peru defends whichever of its forts is most threatened. Taking the first
     // peru-owned fort always returned the Ciudadela, even once the fight had
@@ -295,13 +342,23 @@ export class LandScene implements ActiveScene {
         best = f;
       }
     }
-    return best.position;
+    return best;
   }
 
   public startIntroCinematic(onGameplayStart: () => void): void {
-    const eastRidge = new THREE.Vector3(115, this.terrain.getHeightAt(115, 8), 8);
-    const este = this.terrain.forts[1].position;
-    const morro = this.terrain.forts[2].position;
+    const tp = (x: number, z: number, lift: number) =>
+      new THREE.Vector3(x, this.terrain.getHeightAt(x, z) + lift, z);
+    const fireFromFort = (fortId: 'ciudadela' | 'este' | 'morro') => {
+      const c = this.terrain.cannons.find((k) => k.fortId === fortId);
+      if (c) {
+        const dir = new THREE.Vector3(0,0,-1).applyAxisAngle(new THREE.Vector3(0,1,0),c.yaw);
+        this.vfx.spawnMuzzleSmoke(c.position.clone().add(new THREE.Vector3(0,1.1,0)),dir,true);
+        this.audio.playCannonBoom('medium',80);
+        c.fireClip?.reset().play();
+      }
+    };
+    const playerEye = this.player.getEyePosition().clone();
+    const morroTop = this.terrain.getHeightAt(2, 10);
 
     const seq: CinematicSequence = {
       id: 'arica_intro',
@@ -351,41 +408,44 @@ export class LandScene implements ActiveScene {
             ],
       shots: [
         {
+          // La pampa oriental: campamento y cerros chilenos, con Este, Ciudadela y el Morro al fondo.
           durationSec: 4.5,
           posCurve: new THREE.CatmullRomCurve3([
-            eastRidge.clone().add(new THREE.Vector3(14, 3.5, 16)),
-            eastRidge.clone().add(new THREE.Vector3(-4, 4.2, -12)),
+            tp(166, 102, 10),
+            tp(140, 86, 6),
           ]),
           lookCurve: new THREE.CatmullRomCurve3([
-            eastRidge.clone().add(new THREE.Vector3(-12, 2.2, 0)),
-            este.clone().add(new THREE.Vector3(0, 4, 0)),
+            new THREE.Vector3(96, this.terrain.getHeightAt(96, 72) + 5, 72),
+            new THREE.Vector3(10, morroTop + 8, 22),
           ]),
           fovStart: 50,
           fovEnd: 44,
         },
         {
+          // La bahía de Arica: isla del Alacrán, escuadra, ciudad y acantilado del Morro.
           durationSec: 4.5,
           posCurve: new THREE.CatmullRomCurve3([
-            este.clone().add(new THREE.Vector3(24, 9, 22)),
-            morro.clone().add(new THREE.Vector3(28, 14, 18)),
+            new THREE.Vector3(-76, 21, -34),
+            new THREE.Vector3(-46, 26, -58),
           ]),
           lookCurve: new THREE.CatmullRomCurve3([
-            este.clone().add(new THREE.Vector3(0, 2.5, 0)),
-            morro.clone().add(new THREE.Vector3(-4, 5, 0)),
+            new THREE.Vector3(-6, 14, -8),
+            new THREE.Vector3(14, 8, -8),
           ]),
-          fovStart: 46,
-          fovEnd: 50,
+          fovStart: 48,
+          fovEnd: 52,
         },
         {
+          // Ascenso por la ladera este (Morro Gordo → cima) hasta la posición del jugador.
           durationSec: 4.2,
           posCurve: new THREE.CatmullRomCurve3([
-            morro.clone().add(new THREE.Vector3(-16, 18, -18)),
-            this.player.getEyePosition().add(new THREE.Vector3(10, 8, 12)),
-            this.player.getEyePosition(),
+            tp(38, 46, 11),
+            playerEye.clone().add(new THREE.Vector3(9, 7, 11)),
+            playerEye.clone(),
           ]),
           lookCurve: new THREE.CatmullRomCurve3([
-            morro.clone().add(new THREE.Vector3(0, 4, 0)),
-            this.player.getEyePosition().addScaledVector(this.player.getLookDirection(), 18),
+            new THREE.Vector3(4, this.terrain.getHeightAt(4, 30) + 6, 30),
+            playerEye.clone().addScaledVector(this.player.getLookDirection(), 20),
           ]),
           fovStart: 50,
           fovEnd: 68,
@@ -394,22 +454,22 @@ export class LandScene implements ActiveScene {
       events: [
         {
           atSec: 1.5,
+          skipPolicy: 'omit',
           action: () => this.audio.playBugleCall('assemble'),
         },
         {
           atSec: 5.2,
-          action: () => {
-            if (this.terrain.cannons[1]) this.fireFortCannon(this.terrain.cannons[1], false);
-          },
+          skipPolicy: 'omit',
+          action: () => fireFromFort('este'),
         },
         {
           atSec: 7.4,
-          action: () => {
-            if (this.terrain.cannons[2]) this.fireFortCannon(this.terrain.cannons[2], false);
-          },
+          skipPolicy: 'omit',
+          action: () => fireFromFort('morro'),
         },
         {
           atSec: 10.2,
+          skipPolicy: 'omit',
           action: () => this.audio.playBugleCall('charge'),
         },
       ],
@@ -459,13 +519,13 @@ export class LandScene implements ActiveScene {
         {
           durationSec: 8.0,
           posCurve: new THREE.CatmullRomCurve3([
-            polePos.clone().add(new THREE.Vector3(16, 4.5, 16)),
-            polePos.clone().add(new THREE.Vector3(10, 7.5, -18)),
-            polePos.clone().add(new THREE.Vector3(-14, 11.0, -14)),
+            polePos.clone().add(new THREE.Vector3(14, 5.0, 16)),
+            polePos.clone().add(new THREE.Vector3(15, 8.0, -12)),
+            polePos.clone().add(new THREE.Vector3(-16, 9.0, -14)),
           ]),
           lookCurve: new THREE.CatmullRomCurve3([
-            polePos.clone().add(new THREE.Vector3(0, 6.0, 0)),
-            polePos.clone().add(new THREE.Vector3(-35, -8.0, -5)), // Pan over 130m Pacific cliff
+            polePos.clone().add(new THREE.Vector3(0, 5.0, 0)),
+            polePos.clone().add(new THREE.Vector3(-4, 4.0, -2)), // órbita al pabellón con el Pacífico al fondo
           ]),
           fovStart: 46,
           fovEnd: 54,
@@ -521,9 +581,21 @@ export class LandScene implements ActiveScene {
   }
 
   public update(dt: number, _elapsed: number): void {
+    // Cielo pegado a la cámara y sombra del sol siguiendo al jugador por la ladera.
+    followSkyDome(this.skyDome, this.camera);
+    const focus = this.player.position;
+    this.sunLight.position.set(focus.x + 190, focus.y + 68, focus.z + 35);
+    this.sunLight.target.position.copy(focus);
+
     const isCutscene = this.cinematics.isPlaying();
-    this.player.setCutsceneMode(isCutscene);
+    const gameplayActive = !isCutscene && !this.ended && document.body.dataset.gameState === 'playing';
+    this.player.setCutsceneMode(!gameplayActive);
     this.terrain.updateCannons(dt);
+    if (!gameplayActive) { this.vfx.update(dt,this.camera); return; }
+    this.hitTimer = Math.max(0, this.hitTimer-dt);
+    if (this.hitTimer === 0) this.hitKind = '';
+    const objective = this.mission.update(this.terrain.forts,this.playerFaction,this.player.position);
+    if (objective.stage !== this.lastStage) { this.lastStage = objective.stage; this.pushEvent(objective.objectiveText); }
 
     if (this.flagHoisting) {
       this.flagHoistAnim = Math.min(1, this.flagHoistAnim + dt * 0.28);
@@ -535,7 +607,7 @@ export class LandScene implements ActiveScene {
     if (!isCutscene && !this.ended) {
       this.battleDuration += dt;
       const sunProgress = Math.min(1, this.battleDuration / 240);
-      this.camanchacaFog.density = THREE.MathUtils.lerp(0.0085, 0.0046, sunProgress);
+      this.camanchacaFog.density = THREE.MathUtils.lerp(0.0042, 0.0020, sunProgress);
       this.sunLight.intensity = THREE.MathUtils.lerp(2.35, 3.05, sunProgress);
     }
 
@@ -546,8 +618,9 @@ export class LandScene implements ActiveScene {
       if (this.player.dead && !this.ended && this.allyTickets > 0) {
         this.playerRespawnTimer -= dt;
         if (this.playerRespawnTimer <= 0) {
-          const sp = this.getSpawnPoint(this.playerFaction, true);
-          const yaw = this.playerFaction === 'chile' ? Math.PI * 0.52 : -Math.PI * 0.48;
+          const initial = this.getSpawnPoint(this.playerFaction,true);
+          const sp = getSafeSpawn(this.terrain.forts,this.playerFaction,initial,this.terrain,this.allTargets,this.terrain.polvorines);
+          const yaw = yawToFace(sp.x,sp.z,objective.waypoint.x,objective.waypoint.z);
           this.player.respawn(sp, yaw);
           this.playerTargetProxy.alive = true;
         }
@@ -574,22 +647,34 @@ export class LandScene implements ActiveScene {
       this.aiCannonTimer -= dt;
       if (this.aiCannonTimer <= 0) {
         this.aiCannonTimer = 9.0 + Math.random() * 4.5;
-        const readyCannon = this.terrain.cannons.find(
-          (c, idx) => c.cooldown <= 0 && this.terrain.forts[Math.min(idx, 2)].owner === 'peru'
-        );
+        const readyCannon = this.terrain.cannons.find((c) => {
+          if (c.cooldown > 0) return false;
+          const fort = this.terrain.forts.find((f) => f.id === c.fortId);
+          return fort?.owner === 'peru';
+        });
         if (readyCannon) this.fireFortCannon(readyCannon, false);
       }
     }
 
     // Update AI soldiers & reinforcements
     const targets = this.getAllTargets();
-    const allyObj = this.getObjectiveForFaction(this.playerFaction, targets);
+    const allyFort = this.getObjectiveFort(this.playerFaction, targets);
     const enemyFaction: Faction = this.playerFaction === 'chile' ? 'peru' : 'chile';
-    const enemyObj = this.getObjectiveForFaction(enemyFaction, targets);
+    const enemyFort = this.getObjectiveFort(enemyFaction, targets);
 
     for (let i = 0; i < this.aiSoldiers.length; i++) {
       const s = this.aiSoldiers[i];
-      const obj = s.faction === this.playerFaction ? allyObj : enemyObj;
+      let routeFort = s.faction === this.playerFaction ? allyFort : enemyFort;
+      if (s.faction === 'chile') {
+        const assigned = this.terrain.forts[i % 2];
+        routeFort = s.isPlayerSquad ? this.terrain.forts.find(f => f.id === objective.objectiveId)! :
+          assigned.owner === 'peru' ? assigned : this.terrain.forts.find(f => f.id !== 'morro' && f.owner === 'peru') ?? this.terrain.forts[2];
+      } else if (!s.isPlayerSquad) {
+        routeFort = this.terrain.forts.filter(f => f.owner === 'peru').sort((a,b) => s.position.distanceToSquared(a.position)-s.position.distanceToSquared(b.position))[0] ?? this.terrain.forts[2];
+      }
+      const obj = routeFort.position;
+      const route =
+        s.faction === 'chile' && routeFort.owner === 'peru' ? ARICA_ASSAULT_ROUTES[routeFort.id] : undefined;
       const res = s.update(
         dt,
         this.terrain,
@@ -601,22 +686,29 @@ export class LandScene implements ActiveScene {
         this.vfx,
         this.audio,
         this.camera.position,
-        isCutscene
+        isCutscene,
+        route
       );
 
       if (res.diedLongAgo && !isCutscene && !this.ended) {
         if (s.faction === this.playerFaction && this.allyTickets > 0) {
           this.allyTickets -= 1;
-          s.respawn(this.getSpawnPoint(s.faction, false, i), s.faction === 'chile' ? Math.PI * 0.52 : -Math.PI * 0.48);
+          s.respawn(this.getSpawnPoint(s.faction, false, i), this.getFacingYaw(s.faction));
         } else if (s.faction !== this.playerFaction && this.enemyTickets > 0) {
           this.enemyTickets -= 1;
-          s.respawn(this.getSpawnPoint(s.faction, false, i), s.faction === 'chile' ? Math.PI * 0.52 : -Math.PI * 0.48);
+          s.respawn(this.getSpawnPoint(s.faction, false, i), this.getFacingYaw(s.faction));
         }
       }
     }
 
     this.combat.update(dt, this.terrain, targets, this.vfx, this.audio, this.camera.position);
     this.vfx.update(dt, this.camera);
+    this.aimTimer -= dt;
+    if (this.aimTimer <= 0) {
+      this.aimTimer = 0.1;
+      this.player.aimTarget = this.player.isAiming && this.player.aimAssistEnabled ? selectAimTarget(
+        this.player.getEyePosition(),this.player.getAimDirection(),this.playerFaction,targets,this.terrain) : null;
+    }
 
     // Fort capture & win/loss checks
     if (!isCutscene && !this.ended) {
@@ -658,6 +750,18 @@ export class LandScene implements ActiveScene {
       this.callbacks.onHudUpdate({
         faction: this.playerFaction,
         health: Math.round(this.player.health),
+        maxHealth: this.player.maxHealth,
+        recoveryDelay: this.player.recoveryDelay,
+        protectionRemaining: this.player.protectionRemaining,
+        respawnRemaining: this.player.dead ? Math.max(0,this.playerRespawnTimer) : 0,
+        hitFeedback: this.hitKind,
+        damageBearing: this.player.damageFeedbackRemaining > 0 ? this.player.damageBearing : null,
+        objectiveText: objective.objectiveText,
+        objectiveId: objective.objectiveId,
+        objectiveDistance: Math.round(Math.hypot(objective.waypoint.x-this.player.position.x,objective.waypoint.z-this.player.position.z)),
+        captureStatus: this.captureStatus(objective.objectiveId),
+        aimAssistEnabled: this.player.aimAssistEnabled,
+        aimTargetVisible: this.player.aimTarget?.alive ?? false,
         stamina: Math.round(this.player.stamina),
         ammoState: this.player.ammoState,
         reloadProgress: this.player.reloadProgress,
@@ -709,6 +813,22 @@ export class LandScene implements ActiveScene {
     }
   }
 
+  public beginGameplay(): void {
+    this.player.protectionRemaining = GAMEPLAY_BALANCE.initialProtection;
+    this.player.clearInput();
+    this.player.setCutsceneMode(false);
+  }
+
+  private captureStatus(id: FortZone['id']): string {
+    const f = this.terrain.forts.find(f => f.id === id)!;
+    const nearby = this.allTargets.filter(t => t.alive && t.position.distanceTo(f.position) <= f.radius);
+    const chile = nearby.some(t => t.faction === 'chile'), peru = nearby.some(t => t.faction === 'peru');
+    if (chile && peru) return 'DISPUTADO · ELIMINA A LOS DEFENSORES DEL SECTOR';
+    if (f.owner === this.playerFaction) return 'SECTOR ASEGURADO';
+    const progress = Math.round((this.playerFaction === 'chile' ? f.captureProgress : 1-f.captureProgress)*100);
+    return nearby.some(t => t.faction === this.playerFaction) ? `CAPTURANDO ${progress}%` : 'AVANZA CON TU ESCUADRA';
+  }
+
   public applyQuality(q: QualityPreset): void {
     const size = q === 'high' ? 2048 : q === 'medium' ? 1024 : 512;
     this.sunLight.shadow.mapSize.set(size, size);
@@ -723,6 +843,8 @@ export class LandScene implements ActiveScene {
     this.vfx.dispose();
     this.terrain.dispose();
     this.sunLight.dispose();
+    this.skyDome.geometry.dispose();
+    (this.skyDome.material as THREE.Material).dispose();
     for (const s of this.aiSoldiers) {
       s.dispose();
     }

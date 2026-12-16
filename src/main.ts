@@ -12,6 +12,8 @@ import { ShipWakeSystem } from './naval/ShipWake';
 import { BattleId, BattleStats, Faction, GameState, QualityPreset } from './types/game';
 import { HudController } from './ui/HudController';
 import { MenuSystem } from './ui/MenuSystem';
+import { markBattleCompleted } from './data/campaignData';
+import { loadAimAssistEnabled, saveAimAssistEnabled } from './data/gameplayBalance';
 
 class MenuDioramaScene implements ActiveScene {
   public readonly scene = new THREE.Scene();
@@ -128,6 +130,8 @@ class GameApp {
   private activeFaction: Faction = 'chile';
   private navalScene: NavalScene | null = null;
   private landScene: LandScene | null = null;
+  private activeCampaignChapter: string | null = null;
+  private aimAssistEnabled = loadAimAssistEnabled();
 
   constructor() {
     const canvas = document.getElementById('game-canvas') as HTMLCanvasElement;
@@ -136,7 +140,20 @@ class GameApp {
     this.engine.setTickHook((rawDt, camera) => this.cinematics.update(rawDt, camera));
 
     this.menu = new MenuSystem({
-      onStartBattle: (battle, faction) => this.startBattle(battle, faction, false),
+      onStartBattle: (battle, faction, skipIntro) => {
+        if (!skipIntro) this.activeCampaignChapter = null;
+        this.startBattle(battle, faction, false, skipIntro);
+      },
+      onCampaignBattle: (chapter, battle, faction, skipIntro) => {
+        this.activeCampaignChapter = chapter;
+        this.startBattle(battle,faction,false,skipIntro);
+      },
+      onOpenCampaign: () => { this.returnToMenu(); this.menu.showCampaignList(); },
+      onSetAimAssist: (enabled) => {
+        this.aimAssistEnabled = enabled;
+        if (this.landScene) this.landScene.player.aimAssistEnabled = enabled;
+        return saveAimAssistEnabled(enabled);
+      },
       onPreviewCinematic: (battle, faction) => this.startBattle(battle, faction, true),
       onResume: () => this.resumeGame(),
       onReturnToMenu: () => this.returnToMenu(),
@@ -163,12 +180,16 @@ class GameApp {
     window.addEventListener('keydown', unlockOnce);
 
     window.addEventListener('keydown', (e) => {
+      if (e.repeat) return;
       if (e.code === 'Escape') {
         if (this.gameState === 'playing') this.pauseGame();
         else if (this.gameState === 'paused') this.resumeGame();
       }
     });
 
+    window.addEventListener('blur', () => {
+      if (this.gameState === 'playing') this.pauseGame();
+    });
     document.addEventListener('visibilitychange', () => {
       if (document.hidden && this.gameState === 'playing') {
         this.pauseGame();
@@ -180,6 +201,10 @@ class GameApp {
   }
 
   private setState(state: GameState): void {
+    if (state !== 'playing') {
+      this.landScene?.player.clearInput();
+      this.navalScene?.clearInput();
+    }
     this.gameState = state;
     document.body.dataset.gameState = state;
   }
@@ -207,6 +232,7 @@ class GameApp {
   }
 
   public returnToMenu(): void {
+    this.activeCampaignChapter = null;
     this.cinematics.cancel();
     this.hud.hide();
     this.engine.setPaused(false);
@@ -217,7 +243,7 @@ class GameApp {
     this.menu.showMainMenu();
   }
 
-  public startBattle(battle: BattleId, faction: Faction, previewOnly = false): void {
+  public startBattle(battle: BattleId, faction: Faction, previewOnly = false, skipIntro = false): void {
     this.audio.unlock();
     this.cinematics.cancel();
     this.menu.hide();
@@ -235,7 +261,15 @@ class GameApp {
           this.menu.showCinematicsGallery();
         }
       : () => {
-          this.setState('playing');
+          this.setState('ready');
+          this.engine.setPaused(true);
+          this.menu.showReady(battle, faction, () => {
+            this.menu.hide();
+            this.setState('playing');
+            this.landScene?.beginGameplay();
+            this.navalScene?.beginGameplay();
+            this.engine.setPaused(false);
+          });
         };
 
     if (battle === 'iquique' || battle === 'angamos') {
@@ -248,7 +282,8 @@ class GameApp {
       this.navalScene = scene;
       this.engine.setScene(scene);
       this.setState('cutscene');
-      scene.startIntroCinematic(onDone);
+      if (skipIntro && !previewOnly) onDone();
+      else scene.startIntroCinematic(onDone);
     } else {
       const scene = new LandScene(this.engine, this.assets, this.audio, this.cinematics, faction, {
         onHudUpdate: (s) => {
@@ -257,9 +292,11 @@ class GameApp {
         onBattleEnd: (stats) => this.handleBattleEnd(stats),
       });
       this.landScene = scene;
+      scene.player.aimAssistEnabled = this.aimAssistEnabled;
       this.engine.setScene(scene);
       this.setState('cutscene');
-      scene.startIntroCinematic(onDone);
+      if (skipIntro && !previewOnly) onDone();
+      else scene.startIntroCinematic(onDone);
     }
   }
 
@@ -288,6 +325,7 @@ class GameApp {
   }
 
   private handleBattleEnd(stats: BattleStats): void {
+    const persisted = stats.victory ? markBattleCompleted(stats.battle,stats.faction) : null;
     this.hud.hide();
     this.setState(stats.victory ? 'victory' : 'defeat');
     this.engine.setPaused(true);
@@ -298,7 +336,7 @@ class GameApp {
         // ignore
       }
     }
-    this.menu.showResult(stats);
+    this.menu.showResult(stats, this.activeCampaignChapter, persisted?.saved !== false);
   }
 
   private exposeDebugApi(): void {
@@ -313,6 +351,8 @@ class GameApp {
         textures: this.engine.renderer.info.memory.textures,
         programs: this.engine.renderer.info.programs?.length ?? 0,
         frame: this.engine.renderer.info.render.frame,
+        calls: this.engine.renderer.info.render.calls,
+        triangles: this.engine.renderer.info.render.triangles,
       }),
       getSceneStats: () => {
         const scene = this.engine.getActiveScene()?.scene;
@@ -348,6 +388,40 @@ class GameApp {
       triggerFire: () => {
         if (this.navalScene && this.gameState === 'playing') this.navalScene.firePlayerMain();
         if (this.landScene && this.gameState === 'playing') this.landScene.player.tryFire();
+      },
+      teleportLand: (x: number, z: number, yaw?: number, pitch?: number) => {
+        const scene = this.landScene;
+        if (!scene) return false;
+        const y = scene.terrain.getHeightAt(x, z);
+        scene.player.position.set(x, y, z);
+        if (yaw !== undefined) scene.player.yaw = yaw;
+        if (pitch !== undefined) scene.player.pitch = pitch;
+        return true;
+      },
+      getLandSnapshot: () => {
+        const scene = this.landScene;
+        if (!scene) return null;
+        return {
+          state: this.gameState,
+          player: { x: scene.player.position.x, y: scene.player.position.y, z: scene.player.position.z, yaw: scene.player.yaw, pitch: scene.player.pitch },
+          ammo: scene.player.ammoState,
+          stamina: scene.player.stamina,
+          squadOrder: scene.player.squadOrder,
+          aimTarget: scene.player.aimTarget?.id ?? null,
+          perspective: scene.player.perspective,
+          health: scene.player.health,
+          forts: scene.terrain.forts.map((f) => ({
+            id: f.id,
+            owner: f.owner,
+            progress: f.captureProgress,
+            x: f.position.x,
+            y: f.position.y,
+            z: f.position.z,
+          })),
+          cannons: scene.terrain.cannons.map((c) => ({ id: c.id, fortId: c.fortId, x: c.position.x, y: c.position.y, z: c.position.z })),
+          polvorines: scene.terrain.polvorines.map((m) => ({ id: m.id, x: m.position.x, z: m.position.z, detonated: m.detonated })),
+          units: scene.debugUnits(),
+        };
       },
       returnToMenu: () => this.returnToMenu(),
     };

@@ -1,101 +1,85 @@
 import * as THREE from 'three';
 import { AssetManager } from '../core/AssetManager';
 import { Faction } from '../types/game';
+import type {
+  SandbagCollider,
+  FortCannonMount,
+  PolvorinMine,
+  FortZone,
+  LandTerrain,
+  LandBounds,
+} from './LandTerrain';
+import { ARICA_TERRAIN, ARICA_WORLD_BOUNDS, ARICA_FORT_SITES, coastXAt } from './arica/AricaBlueprint';
+import {
+  ARICA_MAX_SLOPE,
+  ARICA_MIN_LAND_Y,
+  aricaHeightAt,
+  aricaNormalAt,
+  azapaDistAt,
+  cityPadMaskAt,
+  clamp,
+  llutaDistAt,
+  smoothstep,
+} from './arica/AricaHeightfield';
+import { ColliderSet } from './arica/AricaColliders';
+import { buildAricaCity } from './arica/AricaCity';
+import { buildAricaFortifications } from './arica/AricaFortifications';
+import { buildAricaWater } from './arica/AricaWater';
 
-export interface SandbagCollider {
-  center: THREE.Vector3;
-  halfExtents: THREE.Vector3;
-  rotY: number;
-}
+// Re-export para compatibilidad: otros módulos siguen importándolos de MorroTerrain.
+export type { SandbagCollider, FortCannonMount, PolvorinMine, FortZone };
 
-export interface FortCannonMount {
-  id: string;
-  position: THREE.Vector3;
-  yaw: number;
-  mesh: THREE.Object3D;
-  mixer: THREE.AnimationMixer;
-  fireClip: THREE.AnimationAction | null;
-  cooldown: number;
-}
-
-export interface PolvorinMine {
-  id: string;
-  position: THREE.Vector3;
-  mesh: THREE.Object3D;
-  detonated: boolean;
-}
-
-export interface FortZone {
-  id: 'ciudadela' | 'este' | 'morro';
-  name: string;
-  position: THREE.Vector3;
-  radius: number;
-  owner: Faction;
-  captureProgress: number; // 0 = peru, 1 = chile
-}
-
-export class MorroTerrain {
+/**
+ * Teatro de Arica (7-jun-1880): orquesta el relieve analítico, el mar, la ciudad,
+ * el ferrocarril, los fuertes y las colisiones. Implementa LandTerrain.
+ */
+export class MorroTerrain implements LandTerrain {
   public readonly terrainMesh: THREE.Mesh;
   public readonly cliffOceanMesh: THREE.Mesh;
-  public readonly sandbags: SandbagCollider[] = [];
-  public readonly cannons: FortCannonMount[] = [];
-  public readonly polvorines: PolvorinMine[] = [];
+  public readonly sandbags: SandbagCollider[];
+  public readonly cannons: FortCannonMount[];
+  public readonly polvorines: PolvorinMine[];
   public readonly forts: FortZone[];
   public readonly flagpoleRoot: THREE.Object3D;
   public readonly flagChileMesh: THREE.Object3D | null;
   public readonly flagPeruMesh: THREE.Object3D | null;
-  public readonly seaLevelY = -85;
+  public readonly seaLevelY = 0;
+  public readonly worldBounds: LandBounds = { ...ARICA_WORLD_BOUNDS };
 
+  private colliders = new ColliderSet();
+  private clonedObjects: THREE.Object3D[] = [];
+  private roots: THREE.Object3D[] = [];
   private disposables: { dispose(): void }[] = [];
-  private blockadeShips: THREE.Object3D[] = [];
   private scene: THREE.Scene;
 
   constructor(scene: THREE.Scene, assets: AssetManager) {
     this.scene = scene;
-    this.forts = [
-      {
-        id: 'ciudadela',
-        name: 'Fuerte Ciudadela',
-        position: new THREE.Vector3(-12, this.getHeightAt(-12, 82), 82),
-        radius: 22,
-        owner: 'peru',
-        captureProgress: 0,
-      },
-      {
-        id: 'este',
-        name: 'Fuerte del Este',
-        position: new THREE.Vector3(38, this.getHeightAt(38, -22), -22),
-        radius: 22,
-        owner: 'peru',
-        captureProgress: 0,
-      },
-      {
-        id: 'morro',
-        name: 'Batería del Morro',
-        position: new THREE.Vector3(-34, this.getHeightAt(-34, -46), -46),
-        radius: 24,
-        owner: 'peru',
-        captureProgress: 0,
-      },
-    ];
 
     this.terrainMesh = this.buildTerrainMesh();
     scene.add(this.terrainMesh);
 
-    this.cliffOceanMesh = this.buildPacificBelow();
-    scene.add(this.cliffOceanMesh);
+    const water = buildAricaWater(scene, assets);
+    this.cliffOceanMesh = water.oceanMesh;
+    this.roots.push(...water.roots);
+    this.clonedObjects.push(...water.clonedObjects);
+    this.disposables.push(...water.disposables);
 
-    this.populateDesertRocks(scene);
-    this.populateFortifications(scene, assets);
+    const city = buildAricaCity(scene, aricaHeightAt, this.colliders);
+    this.roots.push(...city.roots);
+    this.disposables.push(...city.disposables);
 
-    // Summit flagpole at Batería del Morro
-    const morro = this.forts[2];
-    this.flagpoleRoot = assets.extractNamedProp('Flagpole_Morro');
-    this.flagpoleRoot.position.set(morro.position.x - 6, morro.position.y, morro.position.z - 4);
-    scene.add(this.flagpoleRoot);
+    const forts = buildAricaFortifications(scene, assets, aricaHeightAt, this.colliders);
+    this.forts = forts.forts;
+    this.cannons = forts.cannons;
+    this.polvorines = forts.polvorines;
+    this.sandbags = forts.sandbags;
+    this.flagpoleRoot = forts.flagpoleRoot;
+    this.flagChileMesh = forts.flagChileMesh;
+    this.flagPeruMesh = forts.flagPeruMesh;
+    this.roots.push(...forts.roots);
+    this.clonedObjects.push(...forts.clonedObjects);
+    this.disposables.push(...forts.disposables);
 
-    this.flagChileMesh = this.flagpoleRoot.getObjectByName('Flag_Chile_Mesh') ?? null;
-    this.flagPeruMesh = this.flagpoleRoot.getObjectByName('Flag_Peru_Mesh') ?? null;
     this.setSummitFlagOwner('peru', 1.0);
   }
 
@@ -112,344 +96,64 @@ export class MorroTerrain {
   }
 
   public getHeightAt(x: number, z: number): number {
-    // West side (x < -55) plunges 130m down to Pacific ocean (-85m)
-    const cliffFactor = THREE.MathUtils.smoothstep(x, -92, -48);
-    // North edge (z < -95) also drops toward Arica bay
-    const northDrop = THREE.MathUtils.smoothstep(z, -140, -82);
-    const plateauMask = cliffFactor * northDrop;
-
-    // Gentle upward slope from East (x=+170 -> +4m) up to Morro ridge (x=-35 -> +44m)
-    const eastT = THREE.MathUtils.clamp((170 - x) / 215, 0, 1);
-    const baseSlope = 4.0 + Math.pow(eastT, 1.15) * 40.0;
-
-    // Natural Atacama desert gullies, craters, and cover berms
-    const ridgeNoise =
-      Math.sin(x * 0.042 + z * 0.031) * 2.2 +
-      Math.cos(x * 0.088 - z * 0.064) * 1.15 +
-      Math.sin(x * 0.19 + z * 0.17) * 0.35;
-
-    // Flatten slightly around the 3 historical forts for playable emplacements
-    let rawH = baseSlope + ridgeNoise;
-    const flattenPoints: [number, number, number, number][] = [
-      [-12, 82, 20, 29.0],
-      [38, -22, 20, 29.5],
-      [-34, -46, 22, 43.5],
-      [128, 12, 24, 11.0], // Chilean staging ridge
-    ];
-    for (const [fx, fz, rad, targetH] of flattenPoints) {
-      const d = Math.hypot(x - fx, z - fz);
-      if (d < rad) {
-        const w = 1 - THREE.MathUtils.smoothstep(d, rad * 0.45, rad);
-        rawH = THREE.MathUtils.lerp(rawH, targetH, w * 0.85);
-      }
-    }
-
-    return THREE.MathUtils.lerp(this.seaLevelY - 4, rawH, plateauMask);
+    return aricaHeightAt(x, z);
   }
 
   public getNormalAt(x: number, z: number): THREE.Vector3 {
-    const e = 0.6;
-    const hL = this.getHeightAt(x - e, z);
-    const hR = this.getHeightAt(x + e, z);
-    const hD = this.getHeightAt(x, z - e);
-    const hU = this.getHeightAt(x, z + e);
-    return new THREE.Vector3(hL - hR, 2 * e, hD - hU).normalize();
+    const n = aricaNormalAt(x, z);
+    return new THREE.Vector3(n.x, n.y, n.z);
   }
 
-  private createDesertDetailTexture(): THREE.CanvasTexture {
-    const size = 256;
-    const canvas = document.createElement('canvas');
-    canvas.width = size;
-    canvas.height = size;
-    const ctx = canvas.getContext('2d')!;
-    const img = ctx.createImageData(size, size);
-    for (let i = 0; i < img.data.length; i += 4) {
-      const g = 185 + Math.floor(Math.random() * 60);
-      img.data[i] = g;
-      img.data[i + 1] = g - 6;
-      img.data[i + 2] = g - 16;
-      img.data[i + 3] = 255;
-    }
-    ctx.putImageData(img, 0, 0);
-    const tex = new THREE.CanvasTexture(canvas);
-    tex.wrapS = THREE.RepeatWrapping;
-    tex.wrapT = THREE.RepeatWrapping;
-    tex.repeat.set(36, 36);
-    tex.colorSpace = THREE.SRGBColorSpace;
-    return tex;
-  }
+  /**
+   * Resuelve el movimiento horizontal de un círculo (jugador o soldado):
+   * límites del teatro, mar, acantilados, edificios, muros y sacos de arena.
+   */
+  public resolveMovement(from: THREE.Vector3, to: THREE.Vector3, radius = 0.45): void {
+    const b = this.worldBounds;
+    const hFrom = aricaHeightAt(from.x, from.z);
+    const canStep = (tx: number, tz: number): boolean => {
+      const ht = aricaHeightAt(tx, tz);
+      if (ht < ARICA_MIN_LAND_Y) return false;
+      const dist = Math.hypot(tx - from.x, tz - from.z);
+      if (dist < 1e-4) return true;
+      return Math.abs(ht - hFrom) <= dist * ARICA_MAX_SLOPE + 0.22;
+    };
 
-  private buildTerrainMesh(): THREE.Mesh {
-    const size = 440;
-    const segs = 160;
-    const geo = new THREE.PlaneGeometry(size, size, segs, segs);
-    geo.rotateX(-Math.PI * 0.5);
-
-    const pos = geo.attributes.position as THREE.BufferAttribute;
-    const colors = new Float32Array(pos.count * 3);
-
-    for (let i = 0; i < pos.count; i++) {
-      const x = pos.getX(i);
-      const z = pos.getZ(i);
-      const y = this.getHeightAt(x, z);
-      pos.setY(i, y);
-    }
-    geo.computeVertexNormals();
-    const norm = geo.attributes.normal as THREE.BufferAttribute;
-
-    const cSand = new THREE.Color('#b69162');
-    const cEarth = new THREE.Color('#8f6f4c');
-    const cRock = new THREE.Color('#5a5047');
-    const tmp = new THREE.Color();
-
-    for (let i = 0; i < pos.count; i++) {
-      const ny = norm.getY(i);
-      const y = pos.getY(i);
-      const slope = 1.0 - ny;
-      if (slope > 0.25 || y < 2) {
-        tmp.copy(cRock).lerp(cEarth, Math.max(0, 1 - slope * 2.2));
+    const tx0 = clamp(to.x, b.minX, b.maxX);
+    const tz0 = clamp(to.z, b.minZ, b.maxZ);
+    let tx = tx0;
+    let tz = tz0;
+    if (!canStep(tx, tz)) {
+      if (canStep(tx, from.z)) {
+        tz = from.z;
+      } else if (canStep(from.x, tz)) {
+        tx = from.x;
       } else {
-        const patch = 0.5 + 0.5 * Math.sin(pos.getX(i) * 0.08 + pos.getZ(i) * 0.06);
-        tmp.copy(cSand).lerp(cEarth, patch * 0.45);
+        tx = from.x;
+        tz = from.z;
       }
-      colors[i * 3] = tmp.r;
-      colors[i * 3 + 1] = tmp.g;
-      colors[i * 3 + 2] = tmp.b;
     }
+    to.x = tx;
+    to.z = tz;
 
-    geo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
-    const detailTex = this.createDesertDetailTexture();
-    const mat = new THREE.MeshStandardMaterial({
-      vertexColors: true,
-      map: detailTex,
-      roughness: 0.95,
-      metalness: 0.0,
-    });
+    this.colliders.resolveCircle(to, radius);
 
-    const mesh = new THREE.Mesh(geo, mat);
-    mesh.receiveShadow = true;
-    this.disposables.push(geo, mat, detailTex);
-    return mesh;
-  }
-
-  private buildPacificBelow(): THREE.Mesh {
-    const geo = new THREE.PlaneGeometry(2400, 2400, 1, 1);
-    geo.rotateX(-Math.PI * 0.5);
-    const mat = new THREE.MeshStandardMaterial({
-      color: 0x103349,
-      roughness: 0.28,
-      metalness: 0.2,
-    });
-    const ocean = new THREE.Mesh(geo, mat);
-    ocean.position.set(-450, this.seaLevelY, 0);
-    this.disposables.push(geo, mat);
-    return ocean;
-  }
-
-  private populateDesertRocks(scene: THREE.Scene): void {
-    const rockGeo = new THREE.DodecahedronGeometry(1.0, 0);
-    const rockMat = new THREE.MeshStandardMaterial({ color: 0x6f5e4d, roughness: 0.92, metalness: 0.02 });
-    const count = 85;
-    const rocks = new THREE.InstancedMesh(rockGeo, rockMat, count);
-    rocks.castShadow = true;
-    rocks.receiveShadow = true;
-
-    const dummy = new THREE.Object3D();
-    for (let i = 0; i < count; i++) {
-      // Deterministic pseudo-random scatter across eastern slope, clear of spawn & fort cores
-      const rx = -35 + ((i * 73) % 140);
-      const rz = -95 + ((i * 137) % 210);
-      const ry = this.getHeightAt(rx, rz);
-      const nearFort = this.forts.some((f) => Math.hypot(rx - f.position.x, rz - f.position.z) < 16);
-      if (ry < 2 || nearFort || rx > 105) {
-        dummy.scale.set(0, 0, 0);
-      } else {
-        const s = 0.55 + ((i * 29) % 12) * 0.11;
-        dummy.position.set(rx, ry + s * 0.22, rz);
-        dummy.rotation.set((i * 0.7) % 3, (i * 1.3) % 6, (i * 0.4) % 3);
-        dummy.scale.set(s * 1.35, s * 0.72, s);
-      }
-      dummy.updateMatrix();
-      rocks.setMatrixAt(i, dummy.matrix);
-    }
-    scene.add(rocks);
-    this.disposables.push(rockGeo, rockMat);
-  }
-
-  private populateFortifications(scene: THREE.Scene, assets: AssetManager): void {
-    const placeSandbag = (x: number, z: number, rotY: number) => {
-      const wall = assets.extractNamedProp('Sandbag_Wall');
-      const y = this.getHeightAt(x, z);
-      wall.position.set(x, y - 0.08, z);
-      wall.rotation.y = rotY;
-      scene.add(wall);
-      this.sandbags.push({
-        center: new THREE.Vector3(x, y + 0.65, z),
-        halfExtents: new THREE.Vector3(2.1, 0.85, 0.45),
-        rotY,
-      });
-    };
-
-    const placeProp = (propName: string, x: number, z: number, rotY = 0) => {
-      const p = assets.extractNamedProp(propName);
-      p.position.set(x, this.getHeightAt(x, z) - 0.03, z);
-      p.rotation.y = rotY;
-      scene.add(p);
-      return p;
-    };
-
-    const placeCannon = (id: string, x: number, z: number, yaw: number) => {
-      const loaded = assets.cloneRigged('cannon_parrott');
-      const y = this.getHeightAt(x, z);
-      loaded.scene.position.set(x, y - 0.02, z);
-      loaded.scene.rotation.y = yaw;
-      scene.add(loaded.scene);
-      const mixer = new THREE.AnimationMixer(loaded.scene);
-      const clip = loaded.animations.find((a) => a.name === 'FireRecoil') ?? loaded.animations[0];
-      const fireClip = clip ? mixer.clipAction(clip) : null;
-      if (fireClip) {
-        fireClip.setLoop(THREE.LoopOnce, 1);
-        fireClip.clampWhenFinished = false;
-      }
-      this.cannons.push({
-        id,
-        position: new THREE.Vector3(x, y, z),
-        yaw,
-        mesh: loaded.scene,
-        mixer,
-        fireClip,
-        cooldown: 0,
-      });
-    };
-
-    // 1. Fuerte Ciudadela (-12, 82)
-    placeSandbag(-2, 82, Math.PI * 0.5);
-    placeSandbag(-4, 76, Math.PI * 0.3);
-    placeSandbag(-6, 88, -Math.PI * 0.3);
-    placeSandbag(-14, 72, 0.15);
-    placeProp('Trench_Revetment', 2, 82, -Math.PI * 0.5);
-    placeProp('Gabion_Cluster', -4, 86, 0.4);
-    placeProp('Cheval_De_Frise', 8, 78, Math.PI * 0.45);
-    placeProp('Ammo_Crate', -10, 80, 0.4);
-    placeProp('Powder_Barrel', -13, 84, 0.0);
-    placeCannon('parrott_ciudadela', -5, 82, -Math.PI * 0.5);
-
-    // 2. Fuerte del Este (38, -22)
-    placeSandbag(48, -22, Math.PI * 0.5);
-    placeSandbag(46, -28, Math.PI * 0.35);
-    placeSandbag(45, -16, -Math.PI * 0.35);
-    placeSandbag(36, -32, 0.05);
-    placeProp('Trench_Revetment', 51, -22, -Math.PI * 0.5);
-    placeProp('Gabion_Cluster', 42, -16, -0.35);
-    placeProp('Cheval_De_Frise', 55, -18, Math.PI * 0.5);
-    placeProp('Cheval_De_Frise', 54, -27, Math.PI * 0.4);
-    placeProp('Ammo_Crate', 40, -24, 0.2);
-    placeProp('Powder_Barrel', 36, -19, 0.0);
-    placeCannon('parrott_este', 44, -22, -Math.PI * 0.52);
-
-    // 3. Batería del Morro (-34, -46)
-    placeSandbag(-23, -44, Math.PI * 0.5);
-    placeSandbag(-24, -51, Math.PI * 0.42);
-    placeSandbag(-27, -37, -Math.PI * 0.32);
-    placeSandbag(-34, -56, 0.1);
-    placeProp('Trench_Revetment', -20, -45, -Math.PI * 0.48);
-    placeProp('Gabion_Cluster', -25, -35, 0.25);
-    placeProp('Cheval_De_Frise', -16, -42, Math.PI * 0.52);
-    placeProp('Ammo_Crate', -31, -43, 0.5);
-    placeProp('Powder_Barrel', -36, -49, 0.0);
-    placeCannon('parrott_morro_1', -26, -46, -Math.PI * 0.48);
-    placeCannon('parrott_morro_2', -28, -39, -Math.PI * 0.35);
-
-    // Distant Chilean blockade warships visible off the 130m Morro cliff
-    const blockade1 = assets.cloneRigged('cochrane').scene;
-    blockade1.position.set(-245, this.seaLevelY + 0.5, -35);
-    blockade1.rotation.y = 0.35;
-    blockade1.scale.setScalar(0.65);
-    scene.add(blockade1);
-    this.blockadeShips.push(blockade1);
-
-    const blockade2 = assets.cloneRigged('esmeralda').scene;
-    blockade2.position.set(-295, this.seaLevelY + 0.5, 48);
-    blockade2.rotation.y = -0.22;
-    blockade2.scale.setScalar(0.65);
-    scene.add(blockade2);
-    this.blockadeShips.push(blockade2);
-
-    // Chilean eastern forward cover line (so attacker has natural sandbag/berm stepping stones)
-    placeSandbag(110, 8, Math.PI * 0.52);
-    placeSandbag(106, -4, Math.PI * 0.45);
-    placeSandbag(82, 24, Math.PI * 0.48);
-    placeSandbag(74, -8, Math.PI * 0.55);
-
-    // Historical Polvorines (minefields guarding Ciudadela and Fuerte del Este approaches)
-    const mineCoords: [string, number, number][] = [
-      ['polvorin_1', 26, 62],
-      ['polvorin_2', 18, 76],
-      ['polvorin_3', 66, -16],
-      ['polvorin_4', 58, -32],
-      ['polvorin_5', -2, -26],
-    ];
-    for (const [id, mx, mz] of mineCoords) {
-      const m = placeProp('Landmine_Polvorin', mx, mz, 0.3);
-      this.polvorines.push({
-        id,
-        position: new THREE.Vector3(mx, this.getHeightAt(mx, mz), mz),
-        mesh: m,
-        detonated: false,
-      });
+    // Si el empuje sacó al móvil del terreno pisable o de los límites, se revierte.
+    const after = aricaHeightAt(to.x, to.z);
+    if (
+      after < ARICA_MIN_LAND_Y ||
+      to.x < b.minX ||
+      to.x > b.maxX ||
+      to.z < b.minZ ||
+      to.z > b.maxZ
+    ) {
+      to.x = from.x;
+      to.z = from.z;
     }
   }
 
-  public checkSandbagCollision(pos: THREE.Vector3, radius = 0.45): void {
-    for (const sb of this.sandbags) {
-      const dx = pos.x - sb.center.x;
-      const dz = pos.z - sb.center.z;
-      const cos = Math.cos(-sb.rotY);
-      const sin = Math.sin(-sb.rotY);
-      const lx = dx * cos - dz * sin;
-      const lz = dx * sin + dz * cos;
-      const hx = sb.halfExtents.x + radius;
-      const hz = sb.halfExtents.z + radius;
-      if (Math.abs(lx) < hx && Math.abs(lz) < hz && pos.y < sb.center.y + 0.9) {
-        const penX = hx - Math.abs(lx);
-        const penZ = hz - Math.abs(lz);
-        let pushLx = 0;
-        let pushLz = 0;
-        if (penX < penZ) {
-          pushLx = (lx >= 0 ? 1 : -1) * penX;
-        } else {
-          pushLz = (lz >= 0 ? 1 : -1) * penZ;
-        }
-        const invCos = Math.cos(sb.rotY);
-        const invSin = Math.sin(sb.rotY);
-        pos.x += pushLx * invCos - pushLz * invSin;
-        pos.z += pushLx * invSin + pushLz * invCos;
-      }
-    }
-  }
-
-  public rayHitsSandbag(origin: THREE.Vector3, end: THREE.Vector3): THREE.Vector3 | null {
-    const dir = end.clone().sub(origin);
-    const len = dir.length();
-    if (len < 0.01) return null;
-    dir.normalize();
-    const steps = Math.min(20, Math.ceil(len / 0.8));
-    for (let s = 1; s <= steps; s++) {
-      const pt = origin.clone().addScaledVector(dir, (s / steps) * len);
-      for (const sb of this.sandbags) {
-        if (Math.abs(pt.y - sb.center.y) > sb.halfExtents.y) continue;
-        const dx = pt.x - sb.center.x;
-        const dz = pt.z - sb.center.z;
-        const cos = Math.cos(-sb.rotY);
-        const sin = Math.sin(-sb.rotY);
-        const lx = dx * cos - dz * sin;
-        const lz = dx * sin + dz * cos;
-        if (Math.abs(lx) <= sb.halfExtents.x && Math.abs(lz) <= sb.halfExtents.z) {
-          return pt;
-        }
-      }
-    }
-    return null;
+  public rayHitsObstacle(origin: THREE.Vector3, end: THREE.Vector3): THREE.Vector3 | null {
+    return this.colliders.rayHit(origin, end);
   }
 
   public updateCannons(dt: number): void {
@@ -463,24 +167,189 @@ export class MorroTerrain {
     for (const c of this.cannons) {
       c.mixer.stopAllAction();
       c.mixer.uncacheRoot(c.mesh);
-      c.mesh.traverse((obj) => {
-        const skinned = obj as THREE.SkinnedMesh;
-        if (skinned.isSkinnedMesh) {
+    }
+    for (const obj of this.clonedObjects) {
+      obj.traverse((child) => {
+        const skinned = child as THREE.SkinnedMesh;
+        if (skinned.isSkinnedMesh && !child.userData.sharedSkeleton) {
           skinned.skeleton.dispose();
         }
       });
-      // Geometry and materials are shared with the AssetManager cache: never dispose them here.
-      this.scene.remove(c.mesh);
+      this.scene.remove(obj);
     }
-    for (const sh of this.blockadeShips) {
-      sh.traverse((obj) => {
-        const skinned = obj as THREE.SkinnedMesh;
-        if (skinned.isSkinnedMesh && !obj.userData.sharedSkeleton) {
-          skinned.skeleton.dispose();
+    for (const root of this.roots) {
+      this.scene.remove(root);
+    }
+    this.scene.remove(this.terrainMesh);
+    for (const d of this.disposables) d.dispose();
+    const terrainMat = this.terrainMesh.material as THREE.MeshStandardMaterial;
+    if (terrainMat.map) terrainMat.map.dispose();
+    terrainMat.dispose();
+    this.terrainMesh.geometry.dispose();
+  }
+
+  // -------------------------------------------------------------------------
+  // Malla del terreno
+  // -------------------------------------------------------------------------
+
+  private buildTerrainMesh(): THREE.Mesh {
+    const { minX, maxX, minZ, maxZ, segX, segZ } = ARICA_TERRAIN;
+    const width = maxX - minX;
+    const depth = maxZ - minZ;
+    const geo = new THREE.PlaneGeometry(width, depth, segX, segZ);
+    geo.rotateX(-Math.PI * 0.5);
+    geo.translate((minX + maxX) / 2, 0, (minZ + maxZ) / 2);
+
+    const pos = geo.attributes.position as THREE.BufferAttribute;
+    const colors = new Float32Array(pos.count * 3);
+    for (let i = 0; i < pos.count; i++) {
+      const x = pos.getX(i);
+      const z = pos.getZ(i);
+      pos.setY(i, aricaHeightAt(x, z));
+    }
+    geo.computeVertexNormals();
+    const norm = geo.attributes.normal as THREE.BufferAttribute;
+
+    const cSand = new THREE.Color('#c9a97c');
+    const cEarth = new THREE.Color('#a5825b');
+    const cBeach = new THREE.Color('#d6be95');
+    const cTuff = new THREE.Color('#c49b6c');
+    const cRock = new THREE.Color('#55483f');
+    const cBasalt = new THREE.Color('#3f3732');
+    const cPaleRock = new THREE.Color('#d5b98e');
+    const cGreenA = new THREE.Color('#5e7a44');
+    const cGreenB = new THREE.Color('#7f914e');
+    const cUrban = new THREE.Color('#b39a77');
+    const cPad = new THREE.Color('#cdb48d');
+    const cSeaFloor = new THREE.Color('#2a4d58');
+    const tmp = new THREE.Color();
+    const tmp2 = new THREE.Color();
+
+    for (let i = 0; i < pos.count; i++) {
+      const x = pos.getX(i);
+      const z = pos.getZ(i);
+      const y = pos.getY(i);
+      const ny = norm.getY(i);
+      const slope = 1 - ny;
+      const inland = x - coastXAt(z);
+
+      if (y < -0.2 && inland < 0.5) {
+        tmp.copy(cSeaFloor);
+      } else {
+        // Desierto base con variación arenosa
+        const sandMix = 0.5 + 0.32 * Math.sin(x * 0.12 + z * 0.08) + 0.18 * Math.sin(x * 0.29 - z * 0.21);
+        tmp.copy(cSand).lerp(cEarth, clamp(sandMix, 0, 1) * 0.55);
+
+        // Playa y borde costero
+        const beach = 1 - smoothstep(inland, 0.4, 4.0);
+        if (beach > 0) tmp.lerp(cBeach, beach * 0.8);
+
+        // Acantilados y laderas rocosas: estratos de toba clara, roca oscura y basalto
+        if (slope > 0.07) {
+          const rockK = smoothstep(slope, 0.08, 0.3);
+          const strata =
+            0.5 + 0.5 * Math.sin(y * 0.85 + x * 0.19 + z * 0.14 + 1.2 * Math.sin(x * 0.31 + z * 0.27));
+          const dark = smoothstep(strata, 0.28, 0.72);
+          tmp2.copy(cTuff).lerp(cRock, dark);
+          tmp2.lerp(cPaleRock, smoothstep(strata, 0.8, 0.98) * 0.5);
+          const bandNoise = 0.5 + 0.5 * Math.sin(x * 1.7 + z * 0.9);
+          tmp2.lerp(cBasalt, (x < 2 ? 0.42 : 0.16) * bandNoise + 0.12);
+          tmp.lerp(tmp2, rockK);
         }
-      });
-      this.scene.remove(sh);
+
+        // Cima y meseta del Morro: arena con manchas de roca
+        if (y > 30 && x > -10 && x < 16 && z > -6 && z < 48) {
+          const rockPatch = smoothstep(Math.sin(x * 0.5 + z * 0.4), 0.25, 0.8);
+          tmp2.copy(cRock).lerp(cSand, 0.4);
+          tmp.lerp(tmp2, rockPatch * 0.35 * smoothstep(y, 30, 38));
+        }
+
+        // Valle de Azapa / Lluta: campos verdes y riberas
+        const az = azapaDistAt(x, z);
+        const azGreen = 1 - smoothstep(az, 4.2, 15.5);
+        if (azGreen > 0) {
+          const stripe = 0.5 + 0.5 * Math.sin((x * 0.9 + z * 0.5) * 1.4);
+          tmp2.copy(cGreenA).lerp(cGreenB, stripe);
+          tmp.lerp(tmp2, azGreen * 0.82);
+        }
+        const ll = llutaDistAt(x, z);
+        const llGreen = 1 - smoothstep(ll, 3.0, 11.0);
+        if (llGreen > 0) {
+          const stripe = 0.5 + 0.5 * Math.sin((x * 0.7 - z * 0.6) * 1.3);
+          tmp2.copy(cGreenA).lerp(cGreenB, stripe);
+          tmp.lerp(tmp2, llGreen * 0.78);
+        }
+
+        // Suelo urbano apisonado
+        const pad = cityPadMaskAt(x, z);
+        if (pad > 0) tmp.lerp(cUrban, pad * 0.72);
+
+        // Terraplenes de los fuertes
+        for (const f of ARICA_FORT_SITES) {
+          if (f.id === 'morro') continue;
+          const d = Math.hypot(x - f.x, z - f.z);
+          if (d < 13) tmp.lerp(cPad, (1 - smoothstep(d, 6, 13)) * 0.55);
+        }
+
+        // Grano fino de terreno
+        const grain = 0.93 + 0.1 * Math.sin(x * 0.71 + z * 0.53) * Math.sin(x * 1.37 - z * 0.91);
+        tmp.multiplyScalar(grain);
+      }
+
+      colors[i * 3] = tmp.r;
+      colors[i * 3 + 1] = tmp.g;
+      colors[i * 3 + 2] = tmp.b;
     }
-    this.disposables.forEach((d) => d.dispose());
+
+    geo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+    const detailTex = this.createDesertDetailTexture();
+    const mat = new THREE.MeshStandardMaterial({
+      vertexColors: true,
+      map: detailTex,
+      roughness: 0.97,
+      metalness: 0.0,
+    });
+    const mesh = new THREE.Mesh(geo, mat);
+    mesh.name = 'AricaTerrain';
+    mesh.receiveShadow = true;
+    mesh.castShadow = false;
+    return mesh;
+  }
+
+  private createDesertDetailTexture(): THREE.CanvasTexture {
+    const size = 256;
+    const canvas = document.createElement('canvas');
+    canvas.width = size;
+    canvas.height = size;
+    const ctx = canvas.getContext('2d')!;
+    const img = ctx.createImageData(size, size);
+    let seed = 18800607;
+    const rnd = () => {
+      seed = (seed * 1664525 + 1013904223) >>> 0;
+      return seed / 4294967296;
+    };
+    for (let i = 0; i < img.data.length; i += 4) {
+      const g = 205 + Math.floor(rnd() * 48);
+      img.data[i] = g;
+      img.data[i + 1] = g - 4;
+      img.data[i + 2] = g - 10;
+      img.data[i + 3] = 255;
+    }
+    ctx.putImageData(img, 0, 0);
+    for (let k = 0; k < 260; k++) {
+      const px = rnd() * size;
+      const py = rnd() * size;
+      const r = 0.6 + rnd() * 2.2;
+      ctx.fillStyle = rnd() < 0.5 ? 'rgba(70,55,40,0.10)' : 'rgba(245,235,215,0.10)';
+      ctx.beginPath();
+      ctx.ellipse(px, py, r * 1.6, r, rnd() * 3.14, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    const tex = new THREE.CanvasTexture(canvas);
+    tex.wrapS = THREE.RepeatWrapping;
+    tex.wrapT = THREE.RepeatWrapping;
+    tex.repeat.set(46, 44);
+    tex.colorSpace = THREE.SRGBColorSpace;
+    return tex;
   }
 }

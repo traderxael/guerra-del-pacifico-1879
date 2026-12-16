@@ -118,6 +118,28 @@ def _create_box(sx: float, sy: float, sz: float):
     return bm
 
 
+def _add_deck_railing(root, mat, deck_z: float, side_x: float, y_min: float, y_max: float, step: float = 3.0):
+    """Deck-edge railings (stanchions + two rails) along port & starboard.
+
+    Adds silhouette/detail realism to the decks. Geometry is axis-aligned or
+    aligned to Y only, so it sits cleanly at the deck edge without clipping.
+    """
+    for sx in (-side_x, side_x):
+        y = y_min
+        i = 0
+        while y <= y_max + 1e-6:
+            st_bm = _create_cylinder(0.05, 0.05, 0.95, segs=6)
+            _new_mesh_obj(f"Rail_St_{int(sx * 10)}_{i}", st_bm, mat, parent=root, location=(sx, y, deck_z + 0.47), smooth=True, uv_scale=0.6)
+            y += step
+            i += 1
+        rail_len = y_max - y_min
+        rail_c = (y_min + y_max) / 2.0
+        for k, rz in enumerate((0.92, 0.58)):
+            r_bm = _create_cylinder(0.045, 0.045, rail_len, segs=8, center_z=True)
+            bmesh.ops.rotate(r_bm, verts=r_bm.verts[:], matrix=Euler((math.pi * 0.5, 0, 0)).to_matrix())
+            _new_mesh_obj(f"Rail_{int(sx * 10)}_{k}", r_bm, mat, parent=root, location=(sx, rail_c, deck_z + rz), smooth=True, uv_scale=0.6)
+
+
 def _create_animated_flag(name: str, mat: bpy.types.Material, parent, location, width: float = 3.2, height: float = 2.0):
     """Create a 4-bone skinned flag along -Y (trailing astern) with FlagWave action."""
     arm_data = bpy.data.armatures.new(f"{name}_ArmData")
@@ -321,6 +343,9 @@ def build_huascar():
     _new_mesh_obj("Flag_Mast", pole_bm, mat_deck, parent=root, location=(0.0, -28.5, 2.5), smooth=True, uv_scale=0.5)
     _create_animated_flag("Flag_Peru", mat_flag, root, location=(0.0, -28.55, 7.2), width=3.6, height=2.2)
 
+    # Deck-edge railings (detail improvement)
+    _add_deck_railing(root, mat_steel, 1.95, 4.4, -18.0, 18.0)
+
     out_path = os.path.join(OUT_DIR, "huascar.glb")
     pbr.export_glb(out_path, export_animations=True, anim_mode="NLA_TRACKS")
     print(f"Exported Huascar -> {out_path}")
@@ -427,6 +452,9 @@ def build_esmeralda():
     _new_mesh_obj("Flag_Mast", pole_bm, mat_deck, parent=root, location=(0.0, -29.2, 3.0), smooth=True, uv_scale=0.5)
     _create_animated_flag("Flag_Chile", mat_flag, root, location=(0.0, -29.25, 8.0), width=3.6, height=2.2)
 
+    # Deck-edge railings (detail improvement)
+    _add_deck_railing(root, mat_deck, 2.95, 3.9, -20.0, 20.0)
+
     out_path = os.path.join(OUT_DIR, "esmeralda.glb")
     pbr.export_glb(out_path, export_animations=True, anim_mode="NLA_TRACKS")
     print(f"Exported Esmeralda -> {out_path}")
@@ -522,6 +550,9 @@ def build_cochrane():
     pole_bm = _create_cylinder(0.08, 0.05, 6.4, segs=8)
     _new_mesh_obj("Flag_Mast", pole_bm, mat_deck, parent=root, location=(0.0, -30.8, 3.0), smooth=True, uv_scale=0.5)
     _create_animated_flag("Flag_Chile", mat_flag, root, location=(0.0, -30.85, 8.2), width=3.8, height=2.3)
+
+    # Deck-edge railings (detail improvement)
+    _add_deck_railing(root, mat_steel, 2.8, 5.9, -22.0, 22.0)
 
     out_path = os.path.join(OUT_DIR, "cochrane.glb")
     pbr.export_glb(out_path, export_animations=True, anim_mode="NLA_TRACKS")

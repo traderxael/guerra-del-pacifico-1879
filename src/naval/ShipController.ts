@@ -18,6 +18,9 @@ export interface ShipConfig {
   armorStrength: number; // 0.15 for wood, 0.78 Huáscar, 0.86 Cochrane/Blanco
   hasTurret: boolean;
   broadsideDamage: number;
+  /** Palliser antiblindaje (Chile en Angamos) vs. granada ordinaria (Huáscar/Esmeralda). */
+  apShells: boolean;
+  shellLabel: string;
 }
 
 export const HUASCAR_CFG: ShipConfig = {
@@ -32,6 +35,9 @@ export const HUASCAR_CFG: ShipConfig = {
   armorStrength: 0.78,
   hasTurret: true,
   broadsideDamage: 24,
+  // Histórico: los Palliser antiblindaje peruanos no llegaron a tiempo para Angamos.
+  apShells: false,
+  shellLabel: 'Granada ordinaria de 300 lb',
 };
 
 export const ESMERALDA_CFG: ShipConfig = {
@@ -46,6 +52,8 @@ export const ESMERALDA_CFG: ShipConfig = {
   armorStrength: 0.15,
   hasTurret: false,
   broadsideDamage: 7.5,
+  apShells: false,
+  shellLabel: 'Bala maciza de 40 lb (ánima lisa)',
 };
 
 export const COCHRANE_CFG: ShipConfig = {
@@ -60,6 +68,8 @@ export const COCHRANE_CFG: ShipConfig = {
   armorStrength: 0.86,
   hasTurret: false,
   broadsideDamage: 15.5,
+  apShells: true,
+  shellLabel: 'Palliser antiblindaje de 250 lb',
 };
 
 export const BLANCO_CFG: ShipConfig = {
@@ -74,6 +84,8 @@ export const BLANCO_CFG: ShipConfig = {
   armorStrength: 0.84,
   hasTurret: false,
   broadsideDamage: 14.0,
+  apShells: true,
+  shellLabel: 'Palliser antiblindaje de 250 lb',
 };
 
 export interface FiredProjectileSpec {
@@ -82,6 +94,7 @@ export interface FiredProjectileSpec {
   caliber: 'light' | 'medium' | 'heavy300';
   damage: number;
   owner: ShipController;
+  apShell: boolean;
 }
 
 export class ShipController {
@@ -109,6 +122,7 @@ export class ShipController {
   public sunk = false;
   public sinkProgress = 0;
   public ramCooldown = 0;
+  public protectionRemaining = 0;
   public gunElevationRad = 0.08;
 
   private fwdVec = new THREE.Vector3();
@@ -243,6 +257,7 @@ export class ShipController {
           caliber: 'heavy300',
           damage: this.cfg.broadsideDamage,
           owner: this,
+          apShell: this.cfg.apShells,
         });
         vfx.spawnMuzzleSmoke(muzzle, fwd, true);
       }
@@ -286,6 +301,7 @@ export class ShipController {
         caliber: isHeavyArmoredBroadside ? 'heavy300' : 'medium',
         damage: this.cfg.broadsideDamage,
         owner: this,
+        apShell: this.cfg.apShells,
       });
       if (i % 2 === 0 || isHeavyArmoredBroadside) {
         vfx.spawnMuzzleSmoke(gPos, broadsideDir, true);
@@ -318,6 +334,7 @@ export class ShipController {
         caliber: 'light',
         damage: 9,
         owner: this,
+        apShell: false,
       },
     ];
   }
@@ -338,8 +355,10 @@ export class ShipController {
     caliber: 'light' | 'medium' | 'heavy300',
     vfx: VfxSystem,
     audio: AudioEngine,
-    listenerPos: THREE.Vector3
+    listenerPos: THREE.Vector3,
+    apShell = false
   ): { ricochet: boolean; damageDealt: number } {
+    if (this.protectionRemaining > 0) return { ricochet: false, damageDealt: 0 };
     const fwd = this.getForward();
     const right = this.getRight();
     const hitOffset = impactPos.clone().sub(this.root.position).setY(0);
@@ -349,7 +368,11 @@ export class ShipController {
     const bowDot = degenerate ? 1 : Math.abs(hitVec.dot(fwd));
     const incidenceCos = Math.max(Math.abs(incomingDir.dot(right)) * sideDot, Math.abs(incomingDir.dot(fwd)) * bowDot);
 
-    const isRicochet = this.cfg.armorStrength > 0.5 && caliber !== 'heavy300' && incidenceCos < 0.72;
+    // Granada ordinaria de 300 lb rebotando en casamata gruesa (9") con ángulo desfavorable;
+    // la Palliser antiblindaje perfora en su lugar. El resto de calibres ligeros rebota siempre.
+    const isRicochet =
+      (this.cfg.armorStrength > 0.5 && caliber !== 'heavy300' && incidenceCos < 0.72) ||
+      (!apShell && caliber === 'heavy300' && this.cfg.armorStrength > 0.83 && incidenceCos < 0.55);
     const dist = impactPos.distanceTo(listenerPos);
 
     if (isRicochet) {
@@ -361,13 +384,17 @@ export class ShipController {
       return { ricochet: true, damageDealt: chipDmg };
     }
 
-    const armorMult = 1.0 - this.cfg.armorStrength * (caliber === 'heavy300' ? 0.35 : 0.65);
+    // Palliser: penetra (resiste menos el blindaje) pero incendia menos.
+    // Granadas ordinarias: gran daño explosivo, peor contra casamata de 9".
+    const armorResist =
+      caliber === 'heavy300' ? (apShell ? 0.18 : 0.48) : caliber === 'medium' ? 0.65 : 0.8;
+    const armorMult = 1.0 - this.cfg.armorStrength * armorResist;
     const dmg = baseDamage * armorMult;
     this.state.hull = Math.max(0, this.state.hull - dmg);
     this.state.crew = Math.max(0, this.state.crew - dmg * 0.55);
 
     if (Math.random() < (this.cfg.id === 'esmeralda' ? 0.35 : 0.14)) {
-      this.state.fire = Math.min(100, this.state.fire + (caliber === 'heavy300' ? 24 : 12));
+      this.state.fire = Math.min(100, this.state.fire + (caliber === 'heavy300' ? (apShell ? 10 : 24) : 12));
     }
     if (impactPos.y < 1.3 || caliber === 'heavy300') {
       this.state.flooding = Math.min(100, this.state.flooding + (this.cfg.id === 'esmeralda' ? 11 : 4.5));
@@ -385,15 +412,33 @@ export class ShipController {
   }
 
   public applyRamDamage(hullDmg: number, floodDmg: number): void {
+    if (this.protectionRemaining > 0) return;
     this.state.hull = Math.max(0, this.state.hull - hullDmg);
     this.state.flooding = Math.min(100, this.state.flooding + floodDmg);
     this.state.crew = Math.max(0, this.state.crew - hullDmg * 0.4);
   }
 
-  public update(dt: number, elapsed: number, vfx: VfxSystem, wake?: ShipWakeSystem): void {
+  private updateBuoyancy(dt: number, elapsed: number): void {
+    const pos = this.root.position, fwd = this.getForward(), right = this.getRight();
+    const waveC = getWaveHeight(pos.x,pos.z,elapsed);
+    const bow = pos.clone().addScaledVector(fwd,this.cfg.length*0.36);
+    const stern = pos.clone().addScaledVector(fwd,-this.cfg.length*0.36);
+    const port = pos.clone().addScaledVector(right,-this.cfg.beam*0.42);
+    const starboard = pos.clone().addScaledVector(right,this.cfg.beam*0.42);
+    const pitch = Math.atan2(getWaveHeight(bow.x,bow.z,elapsed)-getWaveHeight(stern.x,stern.z,elapsed),this.cfg.length*0.72)*0.75;
+    const roll = Math.atan2(getWaveHeight(port.x,port.z,elapsed)-getWaveHeight(starboard.x,starboard.z,elapsed),this.cfg.beam*0.84)*0.75;
+    if (this.sunk) this.sinkProgress = Math.min(1,this.sinkProgress+dt*0.085);
+    this.root.position.y = waveC+(this.cfg.id === 'huascar' ? 0.45 : 0.22)-this.sinkProgress*9.5-this.state.flooding/100*1.1;
+    this.model.rotation.x = pitch-this.sinkProgress*0.28;
+    this.model.rotation.z = roll+this.state.flooding/100*0.24+this.sinkProgress*0.38;
+  }
+
+  public update(dt: number, elapsed: number, vfx: VfxSystem, wake: ShipWakeSystem | undefined, simulateCombat: boolean): void {
     if (this.flagMixer) {
       this.flagMixer.update(dt);
     }
+    if (!simulateCombat) { this.updateBuoyancy(dt,elapsed); return; }
+    this.protectionRemaining = Math.max(0, this.protectionRemaining-dt);
     if (this.ramCooldown > 0) this.ramCooldown = Math.max(0, this.ramCooldown - dt);
 
     const crewFactor = 0.65 + 0.35 * (this.state.crew / 100);
@@ -447,30 +492,8 @@ export class ShipController {
     const rawHeading = THREE.MathUtils.radToDeg(-this.root.rotation.y);
     this.state.headingDeg = ((rawHeading % 360) + 360) % 360;
 
-    const pos = this.root.position;
-    const waveC = getWaveHeight(pos.x, pos.z, elapsed);
-    const bowP = pos.clone().addScaledVector(fwd, this.cfg.length * 0.36);
-    const sternP = pos.clone().addScaledVector(fwd, -this.cfg.length * 0.36);
-    const hBow = getWaveHeight(bowP.x, bowP.z, elapsed);
-    const hStern = getWaveHeight(sternP.x, sternP.z, elapsed);
-
-    const pitch = Math.atan2(hBow - hStern, this.cfg.length * 0.72) * 0.75;
+    this.updateBuoyancy(dt,elapsed);
     const right = this.getRight();
-    const portP = pos.clone().addScaledVector(right, -this.cfg.beam * 0.42);
-    const stbdP = pos.clone().addScaledVector(right, this.cfg.beam * 0.42);
-    const hPort = getWaveHeight(portP.x, portP.z, elapsed);
-    const hStbd = getWaveHeight(stbdP.x, stbdP.z, elapsed);
-    const waveRoll = Math.atan2(hPort - hStbd, this.cfg.beam * 0.84) * 0.75;
-    const floodList = (this.state.flooding / 100) * 0.24;
-
-    if (this.sunk) {
-      this.sinkProgress = Math.min(1, this.sinkProgress + dt * 0.085);
-    }
-
-    const baseDraftLift = this.cfg.id === 'huascar' ? 0.45 : 0.22;
-    this.root.position.y = waveC + baseDraftLift - this.sinkProgress * 9.5 - (this.state.flooding / 100) * 1.1;
-    this.model.rotation.x = pitch - this.sinkProgress * 0.28;
-    this.model.rotation.z = waveRoll + floodList + this.sinkProgress * 0.38;
 
     if (this.turretNode) {
       let diff = this.targetTurretYaw - this.currentTurretYaw;

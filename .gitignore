@@ -7,3 +7,4 @@ __pycache__/
 *.pyc
 .vscode/
 assets/blender/qa_renders/*.tmp
+.build-tmp/

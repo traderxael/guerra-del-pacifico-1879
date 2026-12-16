@@ -43,9 +43,9 @@ export class OceanSurface {
         uAmpScale: { value: 0.52 },
         uSunDir: { value: new THREE.Vector3(0.65, 0.42, -0.62).normalize() },
         uSunColor: { value: new THREE.Color('#ffe7bd') },
-        uDeepColor: { value: new THREE.Color('#092238') },
-        uShallowColor: { value: new THREE.Color('#164b6b') },
-        uSkyColor: { value: new THREE.Color('#8cb0cc') },
+        uDeepColor: { value: new THREE.Color('#0a2c44') },
+        uShallowColor: { value: new THREE.Color('#1b5a7a') },
+        uSkyColor: { value: new THREE.Color('#9dbfd6') },
         uFogColor: { value: fogColor },
         uFogDensity: { value: fogDensity },
       },
@@ -146,7 +146,7 @@ export class OceanSurface {
 
           // Sun specular glitter
           vec3 halfVec = normalize(uSunDir + viewDir);
-          float spec = pow(max(dot(N, halfVec), 0.0), 140.0) * 1.4;
+          float spec = pow(max(dot(N, halfVec), 0.0), 200.0) * 1.7;
           col += uSunColor * spec;
 
           // Crest foam

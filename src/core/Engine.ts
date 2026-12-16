@@ -22,6 +22,9 @@ export class Engine {
   private paused = false;
   private quality: QualityPreset = 'high';
   private fps = 60;
+  private autoQualityDisabled = false;
+  private slowFramesTimer = 0;
+  private autoQualityCooldown = 0;
   private envCache = new Map<EnvPreset, THREE.Texture>();
   private resizeHandler: () => void;
   private tickHook: ((rawDt: number, camera: THREE.PerspectiveCamera) => void) | null = null;
@@ -39,14 +42,20 @@ export class Engine {
     this.renderer.toneMappingExposure = 1.08;
     this.renderer.shadowMap.enabled = true;
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
-    this.applyQuality('high');
+    this.applyQuality('high', true);
 
     this.resizeHandler = () => this.onResize();
     window.addEventListener('resize', this.resizeHandler);
     this.onResize();
   }
 
-  public applyQuality(q: QualityPreset): void {
+  /**
+   * Versión automática (del bucle de frames) solo baja un escalón tras ~2,5 s
+   * bajo 38 FPS, con enfriamiento para no oscilar. Si el jugador cambia la
+   * calidad a mano en el menú, el automático se desactiva (respeta su elección).
+   */
+  public applyQuality(q: QualityPreset, automatic = false): void {
+    if (!automatic) this.autoQualityDisabled = true;
     this.quality = q;
     const maxDpr = q === 'high' ? 2 : q === 'medium' ? 1.25 : 1;
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, maxDpr));
@@ -153,6 +162,21 @@ export class Engine {
       if (rawDt > 0.0001) {
         const instFps = 1.0 / rawDt;
         this.fps = this.fps * 0.9 + instFps * 0.1;
+      }
+
+      // Escalado automático de calidad ante caídas sostenidas de FPS.
+      if (!this.autoQualityDisabled && !this.paused) {
+        this.autoQualityCooldown -= rawDt;
+        if (this.fps < 38 && this.quality !== 'low' && this.autoQualityCooldown <= 0) {
+          this.slowFramesTimer += rawDt;
+          if (this.slowFramesTimer > 2.5) {
+            this.applyQuality(this.quality === 'high' ? 'medium' : 'low', true);
+            this.autoQualityCooldown = 4;
+            this.slowFramesTimer = 0;
+          }
+        } else {
+          this.slowFramesTimer = 0;
+        }
       }
 
       if (this.activeScene) {

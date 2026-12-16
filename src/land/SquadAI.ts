@@ -4,7 +4,8 @@ import { AudioEngine } from '../core/AudioEngine';
 import { VfxSystem } from '../core/VfxSystem';
 import { Faction, SquadOrder } from '../types/game';
 import { LandCombatSystem, SoldierTarget } from './LandCombatSystem';
-import { MorroTerrain } from './MorroTerrain';
+import type { LandTerrain } from './LandTerrain';
+import { hasLineOfSight } from './LandVisibility';
 
 export class AISoldier implements SoldierTarget {
   public readonly id: string;
@@ -28,6 +29,13 @@ export class AISoldier implements SoldierTarget {
   private deathTimer = 0;
   private actionLockTimer = 0;
   private offsetSeed: number;
+  private routeKey = '';
+  private routeIndex = 0;
+  private sightTimer = 0;
+  private visibleEnemy: SoldierTarget | null = null;
+  private reactionTimer = 0;
+  private holdAnchor: THREE.Vector3 | null = null;
+  private blockedTimer = 0;
 
   constructor(
     id: string,
@@ -42,6 +50,7 @@ export class AISoldier implements SoldierTarget {
     this.faction = faction;
     this.isPlayerSquad = isPlayerSquad;
     this.offsetSeed = Math.random() * 100;
+    this.sightTimer = (this.offsetSeed % 20) / 100;
     this.position.copy(spawnPos);
     this.yaw = yaw;
 
@@ -93,6 +102,11 @@ export class AISoldier implements SoldierTarget {
     this.deathTimer = 0;
     this.fireCooldown = 1.2 + Math.random() * 1.5;
     this.actionLockTimer = 0;
+    this.routeKey = '';
+    this.routeIndex = 0;
+    this.holdAnchor = null;
+    this.visibleEnemy = null;
+    this.blockedTimer = 0;
     this.root.visible = true;
     this.playClip('Idle');
   }
@@ -105,7 +119,7 @@ export class AISoldier implements SoldierTarget {
 
   public update(
     dt: number,
-    terrain: MorroTerrain,
+    terrain: LandTerrain,
     allTargets: SoldierTarget[],
     playerPos: THREE.Vector3,
     squadOrder: SquadOrder,
@@ -114,7 +128,8 @@ export class AISoldier implements SoldierTarget {
     vfx: VfxSystem,
     audio: AudioEngine,
     listenerPos: THREE.Vector3,
-    isCutscene: boolean
+    isCutscene: boolean,
+    approachRoute?: readonly { x: number; z: number }[]
   ): { diedLongAgo: boolean } {
     this.mixer.update(dt);
 
@@ -139,34 +154,64 @@ export class AISoldier implements SoldierTarget {
       return { diedLongAgo: false };
     }
 
-    // Find nearest living enemy
-    let nearestEnemy: SoldierTarget | null = null;
-    let nearestDist = Infinity;
-    for (const t of allTargets) {
-      if (!t.alive || t.faction === this.faction) continue;
-      const d = this.position.distanceTo(t.position);
-      if (d < nearestDist) {
-        nearestDist = d;
-        nearestEnemy = t;
-      }
+    this.sightTimer -= dt;
+    this.reactionTimer = Math.max(0, this.reactionTimer - dt);
+    const eyePosition = this.position.clone().add(new THREE.Vector3(0, 1.48, 0));
+    if (this.sightTimer <= 0) {
+      this.sightTimer = 0.2;
+      const candidates = allTargets.filter(t => t.alive && t.faction !== this.faction && this.position.distanceToSquared(t.position) < 115 * 115)
+        .sort((a,b) => this.position.distanceToSquared(a.position) - this.position.distanceToSquared(b.position));
+      const visible = candidates.slice(0,3).find(t => hasLineOfSight(terrain, eyePosition, t.position.clone().add(new THREE.Vector3(0,1.15,0)))) ?? null;
+      if (visible !== this.visibleEnemy) this.reactionTimer = 0.3;
+      this.visibleEnemy = visible;
     }
+    const nearestEnemy = this.visibleEnemy?.alive ? this.visibleEnemy : null;
+    const nearestDist = nearestEnemy ? this.position.distanceTo(nearestEnemy.position) : Infinity;
 
     // Determine tactical goal position
     let goal = activeObjective.clone();
     const angleSpread = (this.offsetSeed % 6.28);
     const ringRadius = this.isPlayerSquad && squadOrder === 'follow' ? 4.5 : 8.5;
+
+    // Ruta de aproximación por waypoints (columnas chilenas): evita muros y
+    // escalones del relieve sin necesidad de pathfinding.
+    const route = approachRoute && approachRoute.length > 0 ? approachRoute : undefined;
+    if (route) {
+      const key = route.map((p) => `${Math.round(p.x)},${Math.round(p.z)}`).join(';');
+      if (key !== this.routeKey) {
+        this.routeKey = key;
+        this.routeIndex = route.reduce((best,p,index) => Math.hypot(p.x-this.position.x,p.z-this.position.z) < Math.hypot(route[best].x-this.position.x,route[best].z-this.position.z) ? index : best, 0);
+      }
+    } else if (this.routeKey !== '') {
+      this.routeKey = '';
+      this.routeIndex = 0;
+    }
+    let routeGoal: THREE.Vector3 | null = null;
+    if (route && this.routeIndex < route.length) {
+      const wp = new THREE.Vector3(route[this.routeIndex].x, 0, route[this.routeIndex].z);
+      const flatDist = Math.hypot(wp.x - this.position.x, wp.z - this.position.z);
+      if (flatDist < 5.0) this.routeIndex += 1;
+      if (this.routeIndex < route.length) {
+        routeGoal = new THREE.Vector3(route[this.routeIndex].x, 0, route[this.routeIndex].z);
+        routeGoal.x += Math.cos(angleSpread) * 2.6;
+        routeGoal.z += Math.sin(angleSpread) * 2.6;
+      }
+    }
+
+    if (squadOrder !== 'hold') this.holdAnchor = null;
     if (this.isPlayerSquad) {
       if (squadOrder === 'follow') {
         goal = playerPos.clone().add(new THREE.Vector3(Math.cos(angleSpread) * ringRadius, 0, Math.sin(angleSpread) * ringRadius));
       } else if (squadOrder === 'hold') {
-        goal = this.position.clone();
+        this.holdAnchor ??= this.position.clone();
+        goal = this.holdAnchor.clone();
       } else if (squadOrder === 'charge' && nearestEnemy) {
         goal = nearestEnemy.position.clone();
       } else {
-        goal = activeObjective.clone().add(new THREE.Vector3(Math.cos(angleSpread) * ringRadius, 0, Math.sin(angleSpread) * ringRadius));
+        goal = routeGoal ?? activeObjective.clone().add(new THREE.Vector3(Math.cos(angleSpread) * ringRadius, 0, Math.sin(angleSpread) * ringRadius));
       }
     } else if (this.faction === 'chile') {
-      goal = activeObjective.clone().add(new THREE.Vector3(Math.cos(angleSpread) * 9, 0, Math.sin(angleSpread) * 9));
+      goal = routeGoal ?? activeObjective.clone().add(new THREE.Vector3(Math.cos(angleSpread) * 9, 0, Math.sin(angleSpread) * 9));
     } else {
       // Peru defenders hold fort positions unless charging nearby attackers
       if (nearestEnemy && nearestDist < 16) {
@@ -180,8 +225,8 @@ export class AISoldier implements SoldierTarget {
     toGoal.y = 0;
     const distGoal = toGoal.length();
 
-    const wantBayonet =
-      nearestEnemy !== null &&
+    const holdPosition = this.isPlayerSquad && (squadOrder === 'hold' || squadOrder === 'follow');
+    const wantBayonet = nearestEnemy !== null && !holdPosition &&
       ((this.isPlayerSquad && squadOrder === 'charge' && nearestDist < 32) || nearestDist < 9.5);
 
     let moving = false;
@@ -193,8 +238,25 @@ export class AISoldier implements SoldierTarget {
         dir.normalize();
         sprinting = wantBayonet || (this.isPlayerSquad && squadOrder === 'charge') || distGoal > 22;
         const speed = wantBayonet ? 5.4 : sprinting ? 4.6 : 2.9;
-        this.position.addScaledVector(dir, speed * dt);
-        moving = true;
+        const desired = new THREE.Vector3(
+          this.position.x + dir.x * speed * dt,
+          0,
+          this.position.z + dir.z * speed * dt
+        );
+        terrain.resolveMovement(this.position, desired, 0.42);
+        const progress = Math.hypot(moveTarget.x-this.position.x,moveTarget.z-this.position.z) -
+          Math.hypot(moveTarget.x-desired.x,moveTarget.z-desired.z);
+        this.blockedTimer = progress < speed * dt * 0.15 ? this.blockedTimer + dt : Math.max(0, this.blockedTimer-dt);
+        if (this.blockedTimer > 1.5) {
+          for (const side of [1,-1]) {
+            const detour = this.position.clone().add(new THREE.Vector3(-dir.z*side,0,dir.x*side).multiplyScalar(speed*dt));
+            terrain.resolveMovement(this.position,detour,0.42);
+            if (detour.distanceToSquared(this.position) > 0.00001) { desired.copy(detour); break; }
+          }
+        }
+        moving = Math.hypot(desired.x-this.position.x,desired.z-this.position.z) > 0.0001;
+        this.position.x = desired.x;
+        this.position.z = desired.z;
         const targetYaw = Math.atan2(-dir.x, -dir.z);
         this.yaw = lerpAngle(this.yaw, targetYaw, dt * 6);
       }
@@ -205,20 +267,18 @@ export class AISoldier implements SoldierTarget {
       }
     }
 
-    terrain.checkSandbagCollision(this.position, 0.42);
-    this.position.x = THREE.MathUtils.clamp(this.position.x, -54, 166);
-    this.position.z = THREE.MathUtils.clamp(this.position.z, -84, 116);
     this.position.y = terrain.getHeightAt(this.position.x, this.position.z);
 
     this.root.position.copy(this.position);
     this.root.rotation.y = this.yaw;
 
     // Combat actions
-    if (nearestEnemy && wantBayonet && nearestDist < 2.2 && this.meleeCooldown <= 0) {
+    const canSeeEnemy = nearestEnemy && this.visibleEnemy === nearestEnemy;
+    if (nearestEnemy && canSeeEnemy && nearestDist < 2.2 && this.meleeCooldown <= 0 && hasLineOfSight(terrain,eyePosition,nearestEnemy.position.clone().add(new THREE.Vector3(0,1.15,0)))) {
       this.meleeCooldown = 1.1;
-      nearestEnemy.takeDamage(65, false);
+      nearestEnemy.takeDamage(65, false, this.position);
       audio.playBayonetWhoosh();
-    } else if (nearestEnemy && !wantBayonet && nearestDist < 115 && this.fireCooldown <= 0 && this.actionLockTimer <= 0) {
+    } else if (nearestEnemy && canSeeEnemy && this.reactionTimer <= 0 && !wantBayonet && nearestDist < 115 && this.fireCooldown <= 0 && this.actionLockTimer <= 0 && hasLineOfSight(terrain,eyePosition,nearestEnemy.position.clone().add(new THREE.Vector3(0,1.15,0)))) {
       this.fireCooldown = 2.6 + Math.random() * 1.8;
       this.actionLockTimer = 1.8; // Fire + Reload duration
       const eye = this.position.clone().add(new THREE.Vector3(0, 1.48, 0));

@@ -36,6 +36,10 @@ Inspirado en simuladores históricos del siglo XIX como *War of Rights*, *Holdfa
 |---|---|
 | ![Morro de Arica 1P](docs/screenshots/05_morro_arica_1p.png) | ![Morro de Arica 3P](docs/screenshots/06_morro_arica_3p.png) |
 
+| Carta de Arica (7 de junio de 1880) | Arica desde la cima del Morro: bahía, ciudad y Azapa |
+|---|---|
+| ![Carta de Arica 1880](docs/screenshots/13_carta_arica_1880.png) | ![Arica desde el Morro](docs/screenshots/14_arica_desde_el_morro.png) |
+
 ---
 
 ## Características Principales
@@ -56,11 +60,22 @@ Todos los activos principales se modelan, texturizan (mapas PBR Albedo/Roughness
 - Daños por subsistemas: casco, inundación progresiva, calderas, timón, incendios y tripulación, control de daños (`R`), **minimapa náutico circular (`M`)** y **registro táctico de eventos**.
 
 ### Teatro Terrestre: Morro de Arica (1880)
-- Terreno heightmap 3D con el **acantilado de 130 m** sobre el Pacífico, buques de bloqueo chilenos visibles al pie de la costa, la pendiente arenosa oriental, **Fuerte Ciudadela**, **Fuerte del Este** y **Batería del Morro**, envueltos en la neblina matinal (*camanchaca*) de las 05:30 AM.
-- Fortificaciones defensivas de época: sacos de arena, gaviones de mimbre y tierra, caballos de frisa y revestimientos de madera.
+- Reconstrucción cartográfica de Arica el 7 de junio de 1880 (escala territorial 1 u ≈ 18 m): **bahía y rada**, **isla del Alacrán**, la cresta del **Morro** (acantilado oeste, cara norte sobre la ciudad, meseta y ladera este en dos tramos), la **ciudad baja** de tejados rojos con la Catedral San Marcos, la Casa Bolognesi, la Aduana, el hospital, la estación, molinos de viento y el muelle; el **ferrocarril Tacna–Arica** con puente sobre el Lluta; el **valle de Azapa** con acequias, campos y árboles, y la pampa oriental con Cerro Sombrero.
+- **Fuerte Ciudadela** (cerro Chuño) y **Fuerte del Este** (cerro Aniani) como objetivos exteriores, y **Batería del Morro** en la cima; el **reducto Morro Gordo**, la Batería Baja y los fuertes del norte (**San José, Santa Rosa, Dos de Mayo**) completan el paisaje histórico con guarnición. Los ataques se apoyan en obras de tierra, gaviones, sacos, caballos de frisa y minas en los accesos.
+- En la rada, el blindado **Cochrane** y siluetas de la escuadra chilena frente al monitor peruano **Manco Cápac** (sin la *Esmeralda*, hundida en Iquique en mayo de 1879).
+- Colisiones reales con mar, acantilados, edificios, muros y sacos; ascenso a pie por la ladera oriental entre la *camanchaca* del alba (05:30 AM), con rutas de aproximación para las columnas del 3.º y 4.º de Línea.
+- **Carta de Arica** en el HUD (`M`): panel rectangular de época dibujado a partir del mismo relieve 3D, con costa, Morro achurado, trama urbana, ríos, ferrocarril, caminos, rosa de los vientos, escala y leyenda; los símbolos de fuertes, minas, tropas y jugador se actualizan en tiempo real.
 - Cambio libre entre **1.ª persona** (brazos uniformados y alza metálica real con clic derecho) y **3.ª persona** (`V`).
 - Fusiles monotiro históricos con recarga manual (`R`), nube densa y persistente de humo de pólvora negra, carga a la bayoneta (`F`), vendaje (`H`), uso de cañones Parrott y polvorines minados (`E`).
-- **Escuadra IA** con órdenes tácticas en tiempo real (`1` Seguir, `2` Asaltar, `3` Mantener, `4` Carga a la bayoneta con toque de corneta), minimapa topográfico (`M`) y parte de novedades en pantalla.
+- **Escuadra IA** con órdenes tácticas en tiempo real (`1` Seguir, `2` Asaltar, `3` Mantener, `4` Carga a la bayoneta con toque de corneta), carta táctica (`M`) y parte de novedades en pantalla.
+
+### Acción táctica asistida y progreso
+- **Más margen para aprender en Arica**: 150 HP, daño recibido reducido y recuperación de 25 HP/s tras 3 s sin daño. Los vendajes recuperan 60 HP en 1,5 s; las armas enemigas y la recarga monotiro se mantienen.
+- **Apuntado asistido opcional** en menú y pausa: ayuda suave únicamente con clic derecho y enemigos visibles; confirmación de impacto/baja y dirección del daño recibido. Compatible con 1.ª y 3.ª persona.
+- **Objetivos guiados**: asegurar Ciudadela y Este en cualquier orden, avanzar por Morro Gordo y asaltar la cima. Columnas separadas, guarniciones por sector, órdenes Seguir/Mantener y reaparición avanzada en posiciones aseguradas y sin amenazas próximas.
+- **Despliegue bajo control** en las tres batallas: la introducción termina en una tarjeta con objetivo y controles; no empieza el combate hasta pulsar «Entrar en combate». El primer clic terrestre activa el ratón sin disparar; si no se puede capturar, es posible apuntar arrastrando con clic derecho.
+- **Victoria registrada por bando** en la campaña existente y reintento sin repetir la introducción. La galería y las derrotas no cuentan como victorias; se informa si el navegador bloquea el guardado.
+- **Pruebas de lógica**: `npm test`; **build**: `npm run build`.
 
 ### Cinemáticas, Galería y Audio Procedural
 - **6 secuencias cinemáticas 3D en tiempo real** (`CinematicDirector`) accesibles también desde la **Galería de Cinemáticas** del menú principal: aperturas de Iquique, Angamos y Arica (Chile y Perú) con subtítulos históricos y citas de Arturo Prat, Miguel Grau, Juan José Latorre, Pedro Lagos y Francisco Bolognesi; cámara lenta en espolonazos/abordajes; y epílogos con izamiento del pabellón ganador sobre el Morro.

@@ -11,6 +11,7 @@ interface ActiveShell {
   caliber: 'light' | 'medium' | 'heavy300';
   damage: number;
   owner: ShipController;
+  apShell: boolean;
   age: number;
 }
 
@@ -42,6 +43,7 @@ export class NavalBallistics {
         caliber: s.caliber,
         damage: s.damage,
         owner: s.owner,
+        apShell: s.apShell,
         age: 0,
       });
       if (isPlayerOwner) this.totalPlayerShots += 1;
@@ -74,7 +76,7 @@ export class NavalBallistics {
         const halfB = ship.cfg.beam * 0.52;
         if (Math.abs(local.z) <= halfL && Math.abs(local.x) <= halfB && local.y >= -1.5 && local.y <= 5.5) {
           const dir = sh.vel.clone().normalize();
-          ship.applyHit(mid, dir, sh.damage, sh.caliber, vfx, audio, listenerPos);
+          ship.applyHit(mid, dir, sh.damage, sh.caliber, vfx, audio, listenerPos, sh.apShell);
           if (sh.owner === playerShip) {
             this.totalPlayerHits += 1;
           }

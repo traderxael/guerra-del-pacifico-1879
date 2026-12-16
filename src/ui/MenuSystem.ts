@@ -1,9 +1,21 @@
 import { DOSSIERS } from '../data/historicalData';
+import { loadAimAssistEnabled } from '../data/gameplayBalance';
+import {
+  CAMPAIGN_CHAPTERS,
+  campaignCompletion,
+  loadCampaignProgress,
+  markChapterVisited,
+} from '../data/campaignData';
 import { BattleId, BattleStats, Faction, QualityPreset } from '../types/game';
 
 export interface MenuCallbacks {
-  onStartBattle: (battle: BattleId, faction: Faction) => void;
+  onStartBattle: (battle: BattleId, faction: Faction, skipIntro?: boolean) => void;
+  onSetAimAssist: (enabled: boolean) => boolean;
   onPreviewCinematic: (battle: BattleId, faction: Faction) => void;
+  /** Lanzar una batalla desde un capítulo de la Campaña (registra el capítulo para el progreso). */
+  onCampaignBattle?: (chapterId: string, battle: BattleId, faction: Faction, skipIntro?: boolean) => void;
+  /** Volver a la línea de tiempo de la Campaña desde la pantalla de resultado. */
+  onOpenCampaign?: () => void;
   onResume: () => void;
   onReturnToMenu: () => void;
   onReplayCinematic: () => void;
@@ -30,6 +42,8 @@ export class MenuSystem {
   private callbacks: MenuCallbacks;
   private isMuted = false;
   private quality: QualityPreset = 'high';
+  private campaignLaunchChapterId: string | null = null;
+  private assistEnabled = loadAimAssistEnabled();
 
   constructor(callbacks: MenuCallbacks) {
     this.callbacks = callbacks;
@@ -69,9 +83,41 @@ export class MenuSystem {
         };
   }
 
+  private assistanceControl(): string {
+    return `<div class="assist-control"><label for="aim-assist"><input type="checkbox" id="aim-assist" ${this.assistEnabled ? 'checked' : ''} aria-describedby="assist-hint"> Ayuda al apuntar en Arica</label><p id="assist-hint">Corrección suave al apuntar a enemigos visibles. No dispara por ti.</p><p id="assist-storage" role="status"></p></div>`;
+  }
+
+  private bindAssistance(): void {
+    const input = this.root.querySelector<HTMLInputElement>('#aim-assist');
+    input?.addEventListener('change', () => {
+      this.assistEnabled = input.checked;
+      const saved = this.callbacks.onSetAimAssist(input.checked);
+      const note = this.root.querySelector('#assist-storage');
+      if (note) note.textContent = saved ? '' : 'Ajuste activo en esta sesión; el navegador no permite guardarlo.';
+    });
+  }
+
+  public showReady(battle: BattleId, faction: Faction, onDeploy: () => void): void {
+    this.selectedBattle = battle;
+    this.selectedFaction = faction;
+    const land = battle === 'arica';
+    const dossier = DOSSIERS[`${battle}_${faction}`];
+    this.root.classList.remove('hidden');
+    this.root.innerHTML = `<div class="menu-shell deployment-card"><div class="menu-header"><div class="overline">LISTO PARA DESPLEGAR · ${faction === 'chile' ? 'CHILE' : 'PERÚ'}</div><h1>${BATTLE_TITLES[battle]}</h1><p>${dossier.objectives[0]}</p></div>
+      <ol class="deployment-controls">${land ? '<li><strong>W A S D + Shift</strong> · Avanza con tu escuadra y usa cobertura.</li><li><strong>Clic derecho / izquierdo · R</strong> · Apunta, dispara y recarga tu fusil monotiro.</li><li><strong>1–4 · H · F</strong> · Da órdenes, véndate o carga a la bayoneta.</li>' : '<li><strong>W / S · A / D</strong> · Telégrafo de máquinas y timón.</li><li><strong>Clic izquierdo · Q</strong> · Baterías principal y secundaria; presenta el costado para disparar.</li><li><strong>R · C</strong> · Control de daños y cambio de cámara.</li>'}</ol>
+      <p class="deployment-tip">${land ? 'Tienes más resistencia y recuperas salud tras 3 s sin daño. El primer clic en el escenario activa el ratón sin disparar.' : 'Observa la recarga y evita la proa enemiga. Al desplegar tienes unos segundos de protección, hasta abrir fuego.'}</p>
+      ${this.assistanceControl()}<div class="menu-actions"><button type="button" class="btn-ghost" id="btn-ready-back">Volver al menú</button><button type="button" class="btn-brass" id="btn-deploy">Entrar en combate</button></div></div>`;
+    this.bindAssistance();
+    this.root.querySelector('#btn-ready-back')?.addEventListener('click', () => this.callbacks.onReturnToMenu());
+    this.root.querySelector('#btn-deploy')?.addEventListener('click', onDeploy);
+    this.root.querySelector<HTMLElement>('#btn-deploy')?.focus();
+  }
+
   public showMainMenu(): void {
+    this.campaignLaunchChapterId = null;
     const ch = this.getFactionCardCopy('chile');
     const pe = this.getFactionCardCopy('peru');
+    const campaign = campaignCompletion();
 
     this.root.classList.remove('hidden');
     this.root.innerHTML = `
@@ -79,7 +125,7 @@ export class MenuSystem {
         <div class="menu-header">
           <div class="overline">SIMULADOR TÁCTICO E HISTÓRICO 3D · 1879 — 1880</div>
           <h1>GUERRA DEL PACÍFICO</h1>
-          <p>Combates navales en Iquique y Angamos, y asalto de infantería en el Morro de Arica</p>
+          <p>Combates navales en Iquique y Angamos, y asalto de infantería en el Morro de Arica — ahora con la guerra completa, capítulo a capítulo</p>
         </div>
 
         <div class="selection-grid">
@@ -121,11 +167,13 @@ export class MenuSystem {
           </div>
         </div>
 
+        ${this.assistanceControl()}
         <div class="menu-actions">
           <div style="display:flex;gap:10px;flex-wrap:wrap;">
             <button type="button" class="btn-ghost" id="btn-toggle-audio">Audio: ${this.isMuted ? 'Silenciado' : 'Activo'}</button>
             <button type="button" class="btn-ghost" id="btn-toggle-quality">Gráficos: ${QUALITY_LABELS[this.quality]}</button>
             <button type="button" class="btn-ghost" id="btn-open-gallery">Galería de Cinemáticas</button>
+            <button type="button" class="btn-ghost" id="btn-open-campaign">La Historia · Campaña 1879–1884 (${campaign.visited}/${campaign.total})</button>
           </div>
           <div style="display:flex;gap:12px;">
             <button type="button" class="btn-ghost" id="btn-open-dossier">Dossier Histórico</button>
@@ -135,6 +183,7 @@ export class MenuSystem {
       </div>
     `;
 
+    this.bindAssistance();
     this.root.querySelectorAll('[data-battle]').forEach((el) => {
       el.addEventListener('click', () => {
         this.selectedBattle = (el as HTMLElement).dataset.battle as BattleId;
@@ -163,6 +212,10 @@ export class MenuSystem {
       this.showCinematicsGallery();
     });
 
+    this.root.querySelector('#btn-open-campaign')?.addEventListener('click', () => {
+      this.showCampaignList();
+    });
+
     this.root.querySelector('#btn-open-dossier')?.addEventListener('click', () => {
       this.showDossier();
     });
@@ -171,6 +224,125 @@ export class MenuSystem {
       this.hide();
       this.callbacks.onStartBattle(this.selectedBattle, this.selectedFaction);
     });
+  }
+
+  /** Línea de tiempo de la Campaña «La Historia 1879–1884» (inspirada en el mapa de campaña de Total War). */
+  public showCampaignList(): void {
+    const progress = loadCampaignProgress();
+    const done = campaignCompletion();
+    this.root.classList.remove('hidden');
+    this.root.innerHTML = `
+      <div class="menu-shell">
+        <div class="menu-header">
+          <div class="overline">MODO CAMPAÑA · LA GUERRA COMPLETA EN 10 CAPÍTULOS</div>
+          <h1>LA HISTORIA · 1879–1884</h1>
+          <p>Del impuesto de los diez centavos al Tratado de Lima: lee cada capítulo y juega los episodios decisivos en 3D. Progreso: ${done.visited}/${done.total} capítulos leídos · ${done.playableDone}/${done.playableTotal} batallas completadas</p>
+        </div>
+
+        <div class="card-stack">
+          ${CAMPAIGN_CHAPTERS.map((c, i) => {
+            const visited = progress.visited.includes(c.id);
+            const battleDone = c.playableBattle ? progress.completedBattles[c.playableBattle] : undefined;
+            const badge = c.playableBattle
+              ? battleDone && battleDone.length > 0
+                ? 'JUGABLE · COMPLETADA'
+                : 'JUGABLE EN 3D'
+              : 'EPISODIO NARRATIVO';
+            return `
+            <button type="button" class="choice-card ${visited ? 'selected' : ''}" data-chapter="${c.id}">
+              <div class="choice-title">${i + 1}. ${c.title} ${visited ? '✓' : ''}</div>
+              <div class="choice-meta">${c.dateLabel.toUpperCase()} · ${c.place.toUpperCase()} · ${badge}</div>
+              <div class="choice-desc">${c.summary.slice(0, 190)}…</div>
+            </button>`;
+          }).join('')}
+        </div>
+
+        <div class="menu-actions">
+          <button type="button" class="btn-ghost" id="btn-campaign-back">← Volver al Menú Principal</button>
+        </div>
+      </div>
+    `;
+
+    this.root.querySelectorAll('[data-chapter]').forEach((el) => {
+      el.addEventListener('click', () => {
+        this.showCampaignChapter((el as HTMLElement).dataset.chapter!);
+      });
+    });
+    this.root.querySelector('#btn-campaign-back')?.addEventListener('click', () => this.showMainMenu());
+  }
+
+  public showCampaignChapter(chapterId: string): void {
+    const chapter = CAMPAIGN_CHAPTERS.find((c) => c.id === chapterId);
+    if (!chapter) {
+      this.showCampaignList();
+      return;
+    }
+    markChapterVisited(chapter.id);
+    const idx = CAMPAIGN_CHAPTERS.indexOf(chapter);
+    const next = CAMPAIGN_CHAPTERS[idx + 1] as (typeof CAMPAIGN_CHAPTERS)[number] | undefined;
+    this.root.classList.remove('hidden');
+    this.root.innerHTML = `
+      <div class="menu-shell">
+        <div class="menu-header">
+          <div class="overline">CAPÍTULO ${idx + 1} DE ${CAMPAIGN_CHAPTERS.length} · ${chapter.dateLabel.toUpperCase()}</div>
+          <h1>${chapter.title.toUpperCase()}</h1>
+          <p>${chapter.place}</p>
+        </div>
+
+        <div class="dossier-grid">
+          <div class="dossier-box">
+            <h3>LA HISTORIA</h3>
+            <p>${chapter.summary}</p>
+            ${chapter.quote ? `<p style="font-size:15px;color:var(--brass);font-style:italic;"><strong>${chapter.quote.speaker}:</strong> ${chapter.quote.text}</p>` : ''}
+            <h3>DESENLACE HISTÓRICO</h3>
+            <p>${chapter.historicalOutcome}</p>
+          </div>
+          <div class="dossier-box">
+            <h3>COMANDANTES</h3>
+            <table class="controls-table">
+              ${chapter.commanders.map((cm) => `<tr><td>${cm.label}</td><td>${cm.detail}</td></tr>`).join('')}
+            </table>
+            <h3>DATOS CLAVE VERIFICADOS</h3>
+            <ul class="dossier-list">
+              ${chapter.keyFacts.map((f) => `<li>${f}</li>`).join('')}
+            </ul>
+          </div>
+        </div>
+
+        <div class="menu-actions">
+          <button type="button" class="btn-ghost" id="btn-chapter-back">← Línea de tiempo</button>
+          <div style="display:flex;gap:10px;flex-wrap:wrap;">
+            ${next ? `<button type="button" class="btn-ghost" id="btn-chapter-next">Siguiente capítulo →</button>` : ''}
+            ${
+              chapter.playableBattle
+                ? `
+            <button type="button" class="btn-ghost" id="btn-chapter-play-peru">Jugar como Perú</button>
+            <button type="button" class="btn-brass" id="btn-chapter-play-chile">Jugar como Chile</button>`
+                : ''
+            }
+          </div>
+        </div>
+      </div>
+    `;
+
+    this.root.querySelector('#btn-chapter-back')?.addEventListener('click', () => this.showCampaignList());
+    if (next) {
+      this.root.querySelector('#btn-chapter-next')?.addEventListener('click', () => this.showCampaignChapter(next.id));
+    }
+    const launch = (faction: Faction) => {
+      if (!chapter.playableBattle) return;
+      this.selectedBattle = chapter.playableBattle;
+      this.selectedFaction = faction;
+      this.campaignLaunchChapterId = chapter.id;
+      this.hide();
+      if (this.callbacks.onCampaignBattle) {
+        this.callbacks.onCampaignBattle(chapter.id, chapter.playableBattle, faction);
+      } else {
+        this.callbacks.onStartBattle(chapter.playableBattle, faction);
+      }
+    };
+    this.root.querySelector('#btn-chapter-play-chile')?.addEventListener('click', () => launch('chile'));
+    this.root.querySelector('#btn-chapter-play-peru')?.addEventListener('click', () => launch('peru'));
   }
 
   public showCinematicsGallery(): void {
@@ -279,14 +451,16 @@ export class MenuSystem {
         </div>
         <div class="card-stack" style="margin-bottom:18px;">
           <button type="button" class="btn-brass" id="btn-resume">Reanudar Combate</button>
-          <button type="button" class="btn-ghost" id="btn-replay-cin">Repetir Cinemática Inicial</button>
+          <button type="button" class="btn-ghost" id="btn-replay-cin">Reiniciar batalla con introducción</button>
           <button type="button" class="btn-ghost" id="btn-pause-audio">Audio: ${this.isMuted ? 'Silenciado' : 'Activo'}</button>
           <button type="button" class="btn-ghost" id="btn-pause-quality">Gráficos: ${QUALITY_LABELS[this.quality]}</button>
           <button type="button" class="btn-ghost" id="btn-exit-menu">Regresar al Menú Principal</button>
         </div>
+        ${this.assistanceControl()}
       </div>
     `;
 
+    this.bindAssistance();
     this.root.querySelector('#btn-resume')?.addEventListener('click', () => {
       this.hide();
       this.callbacks.onResume();
@@ -308,7 +482,8 @@ export class MenuSystem {
     });
   }
 
-  public showResult(stats: BattleStats): void {
+  public showResult(stats: BattleStats, chapterId: string | null, saved: boolean): void {
+    this.campaignLaunchChapterId = chapterId;
     const acc = stats.shotsFired > 0 ? Math.round((stats.hitsLanded / stats.shotsFired) * 100) : 0;
     const mins = Math.floor(stats.durationSec / 60);
     const secs = Math.floor(stats.durationSec % 60)
@@ -321,9 +496,10 @@ export class MenuSystem {
         <div class="menu-header">
           <div class="overline">${BATTLE_TITLES[stats.battle]} · INFORME POST-COMBATE</div>
           <h1 style="color:${stats.victory ? 'var(--brass-bright)' : '#de7068'};">
-            ${stats.victory ? 'VICTORIA HISTÓRICA' : 'DERROTA EN COMBATE'}
+            ${stats.victory ? 'VICTORIA EN COMBATE' : 'DERROTA EN COMBATE'}
           </h1>
           <p>${stats.objectivesText}</p>
+          ${stats.victory ? `<p class="result-progress" role="status">${saved ? 'Victoria registrada para este bando. Puedes continuar la historia o intentar el otro lado.' : 'Victoria conseguida. El navegador no permite guardar tu progreso.'}</p>` : ''}
         </div>
 
         <div class="dossier-box" style="margin-bottom:16px;">
@@ -344,8 +520,9 @@ export class MenuSystem {
         <div class="menu-actions">
           <button type="button" class="btn-ghost" id="btn-res-menu">Menú Principal</button>
           <div style="display:flex;gap:12px;">
+            ${this.campaignLaunchChapterId && this.callbacks.onOpenCampaign ? '<button type="button" class="btn-ghost" id="btn-res-campaign">Continuar La Historia</button>' : ''}
             <button type="button" class="btn-ghost" id="btn-res-swap">Cambiar Bando</button>
-            <button type="button" class="btn-brass" id="btn-res-again">Combatir de Nuevo</button>
+            <button type="button" class="btn-brass" id="btn-res-again">Reintentar sin introducción</button>
           </div>
         </div>
       </div>
@@ -354,14 +531,25 @@ export class MenuSystem {
     this.root.querySelector('#btn-res-menu')?.addEventListener('click', () => {
       this.callbacks.onReturnToMenu();
     });
+    this.root.querySelector('#btn-res-campaign')?.addEventListener('click', () => {
+      this.callbacks.onOpenCampaign?.();
+    });
     this.root.querySelector('#btn-res-swap')?.addEventListener('click', () => {
       this.selectedFaction = stats.faction === 'chile' ? 'peru' : 'chile';
       this.hide();
-      this.callbacks.onStartBattle(stats.battle, this.selectedFaction);
+      if (this.campaignLaunchChapterId && this.callbacks.onCampaignBattle) {
+        this.callbacks.onCampaignBattle(this.campaignLaunchChapterId, stats.battle, this.selectedFaction);
+      } else {
+        this.callbacks.onStartBattle(stats.battle, this.selectedFaction);
+      }
     });
     this.root.querySelector('#btn-res-again')?.addEventListener('click', () => {
       this.hide();
-      this.callbacks.onStartBattle(stats.battle, stats.faction);
+      if (this.campaignLaunchChapterId && this.callbacks.onCampaignBattle) {
+        this.callbacks.onCampaignBattle(this.campaignLaunchChapterId, stats.battle, stats.faction, true);
+      } else {
+        this.callbacks.onStartBattle(stats.battle, stats.faction, true);
+      }
     });
   }
 

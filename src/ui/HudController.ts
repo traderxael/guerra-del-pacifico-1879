@@ -38,6 +38,7 @@ export class HudController {
 
   public hide(): void {
     this.root.classList.add('hidden');
+    this.root.classList.remove('hud-land', 'hud-naval');
     this.root.innerHTML = '';
     this.mode = null;
     this.refs = {};
@@ -86,6 +87,8 @@ export class HudController {
   }
 
   private build(mode: 'land' | 'naval', html: string): void {
+    this.root.classList.toggle('hud-land', mode === 'land');
+    this.root.classList.toggle('hud-naval', mode === 'naval');
     this.root.innerHTML = html;
     this.refs = {};
     this.root.querySelectorAll<HTMLElement>('[data-ref]').forEach((el) => {
@@ -103,10 +106,14 @@ export class HudController {
         'land',
         `
         <div class="crosshair" data-ref="crosshair"></div>
+        <div class="hit-feedback" data-ref="hitFeedback"></div>
+        <div class="damage-arrow" data-ref="damageArrow" aria-hidden="true"></div>
+        <div class="mission-objective hud-panel"><div data-ref="objective" role="status" aria-live="polite"></div><div data-ref="captureStatus"></div><small data-ref="combatHelp"></small></div>
+        <div class="survival-status hud-panel" data-ref="survivalStatus"></div>
 
         <div class="minimap-wrap" data-ref="minimapWrap">
-          <canvas data-ref="minimapCanvas"></canvas>
-          <div class="minimap-label">CARTA DEL MORRO [M]</div>
+          <canvas class="chart-canvas" data-ref="minimapCanvas"></canvas>
+          <div class="minimap-label">CARTA DE ARICA · 7 JUN 1880 [M]</div>
         </div>
 
         <div class="event-feed">
@@ -159,11 +166,27 @@ export class HudController {
     const ammoLabel =
       s.ammoState === 'loaded'
         ? 'CARTUCHO LISTO (1/1)'
+        : s.ammoState === 'jammed'
+        ? 'ARMA TRABADA — DESPEJA CON [R]'
         : s.ammoState === 'reloading'
         ? `RECARGANDO ${Math.round(s.reloadProgress * 100)}%`
         : 'DESCARGADO — PULSA [R]';
 
-    this.dmgVig.style.opacity = s.health < 45 ? String((45 - s.health) / 55) : '0';
+    const healthPct = Math.round(s.health / s.maxHealth * 100);
+    this.dmgVig.style.opacity = healthPct < 45 ? String((45 - healthPct) / 55) : '0';
+    this.setText('objective', s.objectiveText);
+    this.setText('captureStatus', `${s.captureStatus} · OBJETIVO A ${s.objectiveDistance} m`);
+    this.setText('combatHelp', `[1] Seguir · [2] Asaltar · [3] Mantener · [4] Carga | Apuntado ${s.aimAssistEnabled ? 'asistido' : 'manual'}`);
+    this.setText('hitFeedback', s.hitFeedback === 'kill' ? 'BAJA CONFIRMADA' : 'IMPACTO');
+    this.setShown('hitFeedback', s.hitFeedback !== '');
+    this.setClass('hitFeedback', `hit-feedback ${s.hitFeedback}`);
+    this.setShown('damageArrow', s.damageBearing !== null);
+    if (s.damageBearing !== null) this.refs.damageArrow.style.transform = `translate(-50%, -50%) rotate(${s.damageBearing}rad)`;
+    const survival = s.respawnRemaining > 0 ? `REAPARECES EN ${Math.ceil(s.respawnRemaining)} s` :
+      s.protectionRemaining > 0 ? `DESPLIEGUE PROTEGIDO · ${Math.ceil(s.protectionRemaining)} s` :
+      s.health < s.maxHealth && s.health > 0 ? s.recoveryDelay > 0 ? `BUSCA COBERTURA · RECUPERACIÓN EN ${Math.ceil(s.recoveryDelay)} s` : 'RECUPERANDO SALUD' : '';
+    this.setText('survivalStatus', survival);
+    this.setShown('survivalStatus', survival !== '');
     this.supVig.style.opacity = String(Math.min(0.85, s.suppression * 0.75));
 
     this.setShown('crosshair', (!s.isAiming && s.perspective === '1p') || s.perspective === '3p');
@@ -181,7 +204,7 @@ export class HudController {
     for (let i = 0; i < 3; i++) {
       const f = s.forts[i];
       if (!f) continue;
-      this.setClass(`pill${i}`, `fort-pill ${f.owner}`);
+      this.setClass(`pill${i}`, `fort-pill ${f.owner}${f.id === s.objectiveId ? ' current-objective' : ''}`);
       this.setText(`fortName${i}`, f.name);
       this.setText(`fortDist${i}`, `${f.distanceMeters}m`);
     }
@@ -194,8 +217,8 @@ export class HudController {
     this.setShown('interact', s.interactPrompt !== '');
     this.setText('interact', s.interactPrompt);
 
-    this.setText('hpValue', `${s.health}%`);
-    this.setWidth('hpFill', s.health);
+    this.setText('hpValue', `${healthPct}% · ${s.health}/${s.maxHealth}`);
+    this.setWidth('hpFill', healthPct);
     this.setText('stamLabel', `ESTAMINA · ${s.isCrouching ? 'AGACHADO' : 'DE PIE'}`);
     this.setText('stamValue', `${s.stamina}%`);
     this.setWidth('stamFill', s.stamina);
@@ -206,7 +229,10 @@ export class HudController {
 
     this.setText('weaponName', s.weaponName);
     this.setText('ammoStatus', ammoLabel);
-    this.setColor('ammoStatus', s.ammoState === 'loaded' ? 'var(--brass-bright)' : '#e68c5c');
+    this.setColor(
+      'ammoStatus',
+      s.ammoState === 'loaded' ? 'var(--brass-bright)' : s.ammoState === 'jammed' ? '#e05d4f' : '#e68c5c'
+    );
     this.setText('bandages', String(s.bandages));
   }
 
